@@ -1,0 +1,83 @@
+import json
+import httpx
+from typing import AsyncGenerator, List, Optional
+from app.providers.base import BaseLLMProvider
+from app.schemas.chat import ChatMessage
+from app.core.config import settings
+
+class OpenAIProvider(BaseLLMProvider):
+    """
+    OpenAI-compatible LLM Provider with streaming support.
+    """
+    BASE_URL = "https://api.openai.com/v1/chat/completions"
+
+    def __init__(self, api_key: Optional[str] = None):
+        self.api_key = api_key or settings.OPENAI_API_KEY
+
+    async def stream_chat(
+        self,
+        messages: List[ChatMessage],
+        model: Optional[str] = None,
+        temperature: float = 0.7,
+        system_prompt: Optional[str] = None
+    ) -> AsyncGenerator[str, None]:
+        target_model = model or "gpt-4o-mini"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+
+        formatted_messages = []
+        if system_prompt:
+            formatted_messages.append({"role": "system", "content": system_prompt})
+        else:
+            formatted_messages.append({
+                "role": "system",
+                "content": (
+                    "You are LAVENORA — an elite Personal AI Agent & Creative Intelligence Platform. "
+                    "Tagline: IMAGINE • CREATE • BEYOND."
+                )
+            })
+
+        for m in messages:
+            formatted_messages.append({"role": m.role, "content": m.content})
+
+        payload = {
+            "model": target_model,
+            "messages": formatted_messages,
+            "temperature": temperature,
+            "stream": True
+        }
+
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            async with client.stream("POST", self.BASE_URL, headers=headers, json=payload) as response:
+                if response.status_code != 200:
+                    err = await response.aread()
+                    yield f"Error from OpenAI API ({response.status_code}): {err.decode('utf-8')}"
+                    return
+
+                async for line in response.aiter_lines():
+                    if line.startswith("data: "):
+                        data_str = line[6:].strip()
+                        if data_str == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data_str)
+                            delta = chunk["choices"][0].get("delta", {})
+                            content = delta.get("content")
+                            if content:
+                                yield content
+                        except Exception:
+                            continue
+
+    async def generate_text(
+        self,
+        messages: List[ChatMessage],
+        model: Optional[str] = None,
+        temperature: float = 0.7,
+        system_prompt: Optional[str] = None
+    ) -> str:
+        chunks = []
+        async for chunk in self.stream_chat(messages, model, temperature, system_prompt):
+            chunks.append(chunk)
+        return "".join(chunks)

@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #070709;
+  --foreground: #FFFFFF;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #070709;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #23232C;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #DFC07E;
+}
+
+/* Metallic Gold Text Gradient Utility */
+.text-gold-gradient {
+  background: linear-gradient(135deg, #F3E7C4 0%, #DFC07E 40%, #C59E47 70%, #9E7B2B 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Subtle Glass Card */
+.glass-panel {
+  background: rgba(18, 18, 23, 0.75);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(35, 35, 44, 0.8);
+}
+
+.glass-panel-hover:hover {
+  border-color: rgba(223, 192, 126, 0.4);
+  box-shadow: 0 0 20px rgba(223, 192, 126, 0.05);
+}
