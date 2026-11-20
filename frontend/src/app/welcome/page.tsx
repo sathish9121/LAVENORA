@@ -1,13 +1,14 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { LavenoraLogo } from "@/components/brand/LavenoraLogo";
 import { GoogleButton } from "@/components/auth/GoogleButton";
 import { AuthConfigBanner } from "@/components/auth/AuthConfigBanner";
-import { ArrowRight, Sparkles, Wand2, Film, ShieldCheck } from "lucide-react";
+import { ArrowRight, Sparkles, ShieldCheck, AlertCircle } from "lucide-react";
 
 export default function WelcomePage() {
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   return (
     <div className="min-h-screen bg-obsidian-void flex flex-col justify-between p-6 md:p-12 relative overflow-hidden">
       {/* Background Ambient Glow */}
@@ -47,7 +48,13 @@ export default function WelcomePage() {
 
         {/* Action Controls */}
         <div className="w-full flex flex-col gap-3">
-          <GoogleButton />
+          {errorMessage && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5 text-left">
+              <AlertCircle size={15} className="flex-shrink-0 mt-0.5 text-rose-400" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+          <GoogleButton onError={(err) => setErrorMessage(err)} />
 
           <div className="relative flex items-center justify-center my-1">
             <div className="border-t border-obsidian-border w-full" />

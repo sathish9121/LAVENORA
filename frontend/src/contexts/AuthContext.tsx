@@ -113,6 +113,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!isSupabaseConfigured()) {
       return { error: "Supabase authentication is not configured. Please add your credentials to frontend/.env.local." };
     }
+
+    // Pre-check if Google provider is enabled in Supabase to avoid raw browser 400 error
+    try {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+      if (supabaseUrl && anonKey) {
+        const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+          headers: { apikey: anonKey },
+        });
+        if (settingsRes.ok) {
+          const settingsData = await settingsRes.json();
+          if (settingsData?.external && settingsData.external.google === false) {
+            return {
+              error: "Google provider is not enabled in your Supabase project yet. Please go to Supabase Dashboard -> Authentication -> Providers -> Google, toggle it ON, enter your Client ID & Secret, and click 'Save'.",
+            };
+          }
+        }
+      }
+    } catch (e) {
+      // Continue if settings endpoint cannot be reached
+    }
+
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || window.location.origin;
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
