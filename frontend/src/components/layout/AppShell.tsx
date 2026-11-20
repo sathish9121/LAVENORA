@@ -1,0 +1,38 @@
+"use client";
+
+import React from "react";
+import { usePathname } from "next/navigation";
+import { Sidebar } from "@/components/navigation/Sidebar";
+import { TopBar } from "@/components/navigation/TopBar";
+import { useAuth } from "@/contexts/AuthContext";
+
+export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const pathname = usePathname();
+  const { loading } = useAuth();
+
+  const isAuthRoute =
+    pathname.startsWith("/login") ||
+    pathname.startsWith("/signup") ||
+    pathname.startsWith("/welcome") ||
+    pathname.startsWith("/forgot-password") ||
+    pathname.startsWith("/reset-password") ||
+    pathname.startsWith("/auth/callback");
+
+  if (isAuthRoute) {
+    return <main className="min-h-screen bg-obsidian-void text-white">{children}</main>;
+  }
+
+  return (
+    <div className="bg-obsidian-void text-white min-h-screen flex antialiased">
+      <Sidebar />
+      <div className="flex-1 flex flex-col h-screen overflow-hidden">
+        <TopBar />
+        <main className="flex-1 overflow-y-auto bg-obsidian-void relative">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+};
+
+export default AppShell;

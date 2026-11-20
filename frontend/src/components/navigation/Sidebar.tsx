@@ -14,11 +14,15 @@ import {
   Settings,
   PlusCircle,
   Home,
+  LogOut,
+  User as UserIcon,
 } from "lucide-react";
 import { LavenoraLogo } from "../brand/LavenoraLogo";
+import { useAuth } from "@/contexts/AuthContext";
 
 export const Sidebar: React.FC = () => {
   const pathname = usePathname();
+  const { user, signOut } = useAuth();
 
   const navItems = [
     { label: "Home", href: "/", icon: Home },
@@ -30,6 +34,13 @@ export const Sidebar: React.FC = () => {
     { label: "Projects & Library", href: "/library", icon: FolderKanban },
     { label: "Settings", href: "/settings", icon: Settings },
   ];
+
+  const displayName =
+    user?.user_metadata?.full_name ||
+    user?.email?.split("@")[0] ||
+    "Creator";
+
+  const displayEmail = user?.email || "Local Creator";
 
   return (
     <aside className="w-64 h-screen bg-obsidian-card border-r border-obsidian-border flex flex-col justify-between p-4 flex-shrink-0 z-30 select-none">
@@ -75,14 +86,38 @@ export const Sidebar: React.FC = () => {
         </nav>
       </div>
 
-      {/* Footer Profile & Status */}
-      <div className="pt-4 border-t border-obsidian-border/80 flex flex-col gap-2">
-        <div className="flex items-center justify-between px-2 text-xs text-gray-500">
+      {/* User Profile & Sign Out Footer */}
+      <div className="pt-3 border-t border-obsidian-border/80 flex flex-col gap-2">
+        <div className="glass-panel rounded-xl p-2.5 flex items-center justify-between border border-obsidian-border">
+          <div className="flex items-center gap-2.5 overflow-hidden">
+            <div className="w-8 h-8 rounded-lg bg-obsidian-hover border border-gold/30 flex items-center justify-center text-gold text-xs font-bold flex-shrink-0">
+              {displayName.charAt(0).toUpperCase()}
+            </div>
+            <div className="flex flex-col overflow-hidden">
+              <span className="text-xs font-semibold text-white truncate">
+                {displayName}
+              </span>
+              <span className="text-[10px] text-gray-500 truncate">
+                {displayEmail}
+              </span>
+            </div>
+          </div>
+
+          <button
+            onClick={() => signOut()}
+            title="Sign Out"
+            className="p-1.5 rounded-lg text-gray-400 hover:text-rose-400 hover:bg-obsidian-hover transition-colors flex-shrink-0"
+          >
+            <LogOut size={15} />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between px-2 text-[10px] text-gray-500">
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            Core Engine Online
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Isolated Workspace
           </span>
-          <span className="font-mono text-[10px] text-gray-600">v1.0.0</span>
+          <span className="font-mono text-gray-600">v1.0.0</span>
         </div>
       </div>
     </aside>

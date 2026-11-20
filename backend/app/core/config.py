@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = Field(default="", env="OPENAI_API_KEY")
     ANTHROPIC_API_KEY: str = Field(default="", env="ANTHROPIC_API_KEY")
     
+    # Authentication & Secrets
+    SUPABASE_JWT_SECRET: str = Field(default="", env="SUPABASE_JWT_SECRET")
+
     # Storage
     STORAGE_DIR: str = "./storage"
 

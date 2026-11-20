@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Sparkles, Globe, Cpu, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { Sparkles, Globe, Cpu, ShieldCheck, LogOut, User } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
 
 export const TopBar: React.FC = () => {
+  const { user, signOut } = useAuth();
   const [backendStatus, setBackendStatus] = useState<"checking" | "online" | "offline">("checking");
   const [providerInfo, setProviderInfo] = useState<string>("Simulation Engine");
 
@@ -30,6 +33,9 @@ export const TopBar: React.FC = () => {
     const interval = setInterval(checkHealth, 10000);
     return () => clearInterval(interval);
   }, []);
+
+  const userEmail = user?.email;
+  const authProvider = user?.app_metadata?.provider || "email";
 
   return (
     <header className="h-14 border-b border-obsidian-border bg-obsidian-void/60 backdrop-blur-md px-6 flex items-center justify-between flex-shrink-0 z-20">
@@ -58,14 +64,35 @@ export const TopBar: React.FC = () => {
             }`}
           />
           <span className="text-gray-400 capitalize text-xs">
-            {backendStatus === "online" ? "FastAPI Core Active" : backendStatus}
+            {backendStatus === "online" ? "FastAPI Active" : backendStatus}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 pl-3 border-l border-obsidian-border text-xs text-gray-400">
-          <ShieldCheck size={14} className="text-emerald-400" />
-          <span className="hidden sm:inline text-[11px]">Secure Isolated Session</span>
-        </div>
+        {/* User Status / Account Indicator */}
+        {user ? (
+          <div className="flex items-center gap-2 pl-3 border-l border-obsidian-border">
+            <span className="text-[11px] text-gray-400 hidden md:inline">
+              Signed in as <strong className="text-gold font-medium">{userEmail}</strong>
+            </span>
+            <button
+              onClick={() => signOut()}
+              title="Sign Out"
+              className="flex items-center gap-1 text-[11px] text-gray-400 hover:text-rose-400 transition-colors py-1 px-2 rounded-lg bg-obsidian-card border border-obsidian-border"
+            >
+              <LogOut size={12} />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 pl-3 border-l border-obsidian-border">
+            <Link
+              href="/login"
+              className="text-xs text-gold hover:text-gold-light transition-colors font-medium px-2.5 py-1 rounded-lg bg-obsidian-card border border-obsidian-border"
+            >
+              Sign In
+            </Link>
+          </div>
+        )}
       </div>
     </header>
   );
