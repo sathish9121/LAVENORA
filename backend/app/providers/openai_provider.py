@@ -4,10 +4,12 @@ from typing import AsyncGenerator, List, Optional
 from app.providers.base import BaseLLMProvider
 from app.schemas.chat import ChatMessage
 from app.core.config import settings
+from app.services.search import should_trigger_web_search, perform_live_web_search, format_search_context
 
 class OpenAIProvider(BaseLLMProvider):
     """
-    OpenAI-compatible LLM Provider with streaming support.
+    OpenAI-compatible LLM Provider with streaming support and Live Web Search.
+    Default Model: gpt-4o-mini / gpt-4o.
     """
     BASE_URL = "https://api.openai.com/v1/chat/completions"
 
@@ -21,26 +23,39 @@ class OpenAIProvider(BaseLLMProvider):
         temperature: float = 0.7,
         system_prompt: Optional[str] = None
     ) -> AsyncGenerator[str, None]:
+        if not self.api_key:
+            yield "⚠️ Configuration Notice: OPENAI_API_KEY is not configured in backend environment."
+            return
+
         target_model = model or "gpt-4o-mini"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"
         }
 
-        formatted_messages = []
-        if system_prompt:
-            formatted_messages.append({"role": "system", "content": system_prompt})
-        else:
-            formatted_messages.append({
-                "role": "system",
-                "content": (
-                    "You are LAVENORA — an elite Personal AI Agent & Creative Intelligence Platform. "
-                    "Tagline: IMAGINE • CREATE • BEYOND."
-                )
-            })
+        # Check if live web search is needed
+        last_user_msg = next((m.content for m in reversed(messages) if m.role == "user"), "")
+        search_context = ""
+        if last_user_msg and should_trigger_web_search(last_user_msg):
+            results = perform_live_web_search(last_user_msg, max_results=4)
+            if results:
+                search_context = format_search_context(results)
 
-        for m in messages:
-            formatted_messages.append({"role": m.role, "content": m.content})
+        formatted_messages = []
+        base_system = system_prompt or (
+            "You are LAVENORA — an elite Personal AI Agent & Creative Intelligence Platform. "
+            "Tagline: IMAGINE • CREATE • BEYOND. "
+            "You support Telugu (తెలుగు) and English fluently. "
+            "When live web search results are provided, provide up-to-date answers and cite source URLs."
+        )
+        formatted_messages.append({"role": "system", "content": base_system})
+
+        for i, m in enumerate(messages):
+            content = m.content
+            # Append search context to last user message
+            if i == len(messages) - 1 and m.role == "user" and search_context:
+                content = f"{search_context}\nUser Question: {content}"
+            formatted_messages.append({"role": m.role, "content": content})
 
         payload = {
             "model": target_model,

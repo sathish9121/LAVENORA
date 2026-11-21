@@ -11,10 +11,10 @@ export async function POST(req: NextRequest) {
       ? userMessages[userMessages.length - 1].content
       : "Create a 3D animated video in Telugu";
 
-    // 1. Try forwarding to FastAPI backend if available
+    // 1. Forward to FastAPI backend with real Gemini / OpenAI streaming
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2500);
+      const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s timeout for real AI generation
 
       const fastApiResponse = await fetch("http://127.0.0.1:8000/api/v1/chat/stream", {
         method: "POST",
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
         });
       }
     } catch (e) {
-      // FastAPI is offline or timed out; fall through to native creative generator
+      // If backend is unreachable, gracefully fall back to local creative production
     }
 
     // 2. Fallback: Stream directly using the rich Creative Intelligence Engine

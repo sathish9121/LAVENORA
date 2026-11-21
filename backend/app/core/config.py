@@ -1,7 +1,12 @@
 import os
+from pathlib import Path
 from typing import List
 from pydantic_settings import BaseSettings
 from pydantic import Field
+
+# Backend root directory path
+BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+ENV_PATH = BACKEND_DIR / ".env"
 
 class Settings(BaseSettings):
     APP_NAME: str = "LAVENORA"
@@ -18,9 +23,9 @@ class Settings(BaseSettings):
     
     # Providers
     DEFAULT_LLM_PROVIDER: str = "gemini"
-    DEFAULT_LLM_MODEL: str = "gemini-2.0-flash"
+    DEFAULT_LLM_MODEL: str = "gemini-3.8-flash"
     
-    # API Keys
+    # API Keys (Stored server-side only)
     GEMINI_API_KEY: str = Field(default="", env="GEMINI_API_KEY")
     OPENAI_API_KEY: str = Field(default="", env="OPENAI_API_KEY")
     ANTHROPIC_API_KEY: str = Field(default="", env="ANTHROPIC_API_KEY")
@@ -32,7 +37,7 @@ class Settings(BaseSettings):
     STORAGE_DIR: str = "./storage"
 
     class Config:
-        env_file = ".env"
+        env_file = str(ENV_PATH) if ENV_PATH.exists() else ".env"
         extra = "ignore"
 
 settings = Settings()

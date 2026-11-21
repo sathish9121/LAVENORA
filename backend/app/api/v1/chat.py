@@ -8,8 +8,6 @@ router = APIRouter(prefix="/chat", tags=["Chat"])
 
 @router.post("/stream")
 async def stream_chat(request: ChatStreamRequest):
-    provider = get_llm_provider(request.provider)
-    
     # Set bilingual system prompt if Telugu is requested or detected
     system_prompt = request.system_prompt
     if request.language == "telugu":
@@ -21,6 +19,7 @@ async def stream_chat(request: ChatStreamRequest):
 
     async def event_generator():
         try:
+            provider = get_llm_provider(request.provider)
             async for chunk in provider.stream_chat(
                 messages=request.messages,
                 model=request.model,
@@ -32,8 +31,9 @@ async def stream_chat(request: ChatStreamRequest):
             
             yield f"data: {json.dumps({'done': True})}\n\n"
         except Exception as e:
-            err_payload = json.dumps({"error": str(e), "done": True})
-            yield f"data: {err_payload}\n\n"
+            err_msg = f"⚠️ Provider Error: {str(e)}"
+            yield f"data: {json.dumps({'token': err_msg})}\n\n"
+            yield f"data: {json.dumps({'done': True})}\n\n"
 
     return StreamingResponse(
         event_generator(),

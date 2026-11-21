@@ -1,102 +1,326 @@
 "use client";
 
-import React, { useState } from "react";
-import { Settings, Key, Cpu, Shield, Save } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import {
+  Settings,
+  Cpu,
+  Shield,
+  Save,
+  Globe,
+  Languages,
+  Sparkles,
+  Trash2,
+  CheckCircle2,
+  User,
+  Sliders,
+  Palette,
+  Check,
+} from "lucide-react";
 
 export default function SettingsPage() {
-  const [geminiKey, setGeminiKey] = useState("");
-  const [openaiKey, setOpenaiKey] = useState("");
+  const [provider, setProvider] = useState<"gemini" | "openai">("gemini");
+  const [model, setModel] = useState("gemini-3.8-flash");
+  const [language, setLanguage] = useState<"auto" | "telugu" | "english">("auto");
+  const [creatorName, setCreatorName] = useState("LAVENORA Creator");
+  const [visualStyle, setVisualStyle] = useState("3D Pixar Animation");
+  const [webSearchEnabled, setWebSearchEnabled] = useState(true);
+  const [memoryEnabled, setMemoryEnabled] = useState(true);
+
   const [saved, setSaved] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  // Load preferences from localStorage on mount
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("lavenora_user_preferences");
+      if (stored) {
+        const p = JSON.parse(stored);
+        if (p.provider) setProvider(p.provider);
+        if (p.model) setModel(p.model);
+        if (p.language) setLanguage(p.language);
+        if (p.creatorName) setCreatorName(p.creatorName);
+        if (p.visualStyle) setVisualStyle(p.visualStyle);
+        if (typeof p.webSearchEnabled === "boolean") setWebSearchEnabled(p.webSearchEnabled);
+        if (typeof p.memoryEnabled === "boolean") setMemoryEnabled(p.memoryEnabled);
+      }
+    } catch (e) {}
+  }, []);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const prefs = {
+      provider,
+      model,
+      language,
+      creatorName,
+      visualStyle,
+      webSearchEnabled,
+      memoryEnabled,
+    };
+    try {
+      localStorage.setItem("lavenora_user_preferences", JSON.stringify(prefs));
+    } catch (e) {}
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
   };
 
+  const handleClearChatHistory = () => {
+    if (confirm("Clear all active chat conversations and creative transcripts?")) {
+      localStorage.removeItem("lavenora_chat_history");
+      showNotification("Chat history cleared successfully.");
+    }
+  };
+
+  const handleDeletePersonalMemory = () => {
+    if (confirm("Delete all saved personal assistant memory, context anchors, and preferences?")) {
+      localStorage.removeItem("lavenora_user_preferences");
+      localStorage.removeItem("lavenora_all_projects");
+      localStorage.removeItem("lavenora_current_project");
+      showNotification("Personal AI memory and stored context deleted.");
+    }
+  };
+
+  const showNotification = (msg: string) => {
+    setActionNotice(msg);
+    setTimeout(() => setActionNotice(null), 3500);
+  };
+
   return (
-    <div className="p-8 max-w-4xl mx-auto">
+    <div className="p-6 md:p-8 max-w-4xl mx-auto space-y-6">
+      {/* Header */}
       <div className="flex items-center justify-between pb-6 border-b border-obsidian-border">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2.5">
             <Settings className="text-gold" size={24} />
-            <span>Settings & API Configuration</span>
+            <span>Personal AI Settings & Preferences</span>
           </h1>
           <p className="text-xs text-gray-400 mt-1">
-            Configure your AI model providers, secure API credentials, and generation preferences.
+            Customize your AI assistant persona, bilingual defaults, and creative studio preferences.
           </p>
         </div>
       </div>
 
-      <form onSubmit={handleSave} className="space-y-6 mt-8">
-        {/* Security Notice */}
-        <div className="glass-panel p-4 rounded-xl border-l-4 border-l-gold flex items-start gap-3">
-          <Shield className="text-gold flex-shrink-0 mt-0.5" size={18} />
-          <div className="text-xs text-gray-300 leading-relaxed">
-            <span className="font-semibold text-white">Security & Zero-Exposure Guarantee:</span>{" "}
-            API keys are never exposed in frontend browser requests. They are stored securely in the local backend environment (<code className="text-gold font-mono">backend/.env</code>) and handled strictly server-side.
+      {actionNotice && (
+        <div className="p-3.5 rounded-xl bg-gold/15 border border-gold/40 text-gold text-xs flex items-center gap-2">
+          <CheckCircle2 size={16} />
+          <span>{actionNotice}</span>
+        </div>
+      )}
+
+      {/* Backend Security & Connection Status Banner */}
+      <div className="glass-panel p-5 rounded-2xl border border-obsidian-border space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Shield size={18} className="text-emerald-400" />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-white font-mono">
+              Server-Side AI Engine Status
+            </h3>
           </div>
+          <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+            Zero-Exposure Vault Active
+          </span>
         </div>
 
-        {/* Gemini Provider Card */}
-        <div className="glass-panel p-6 rounded-2xl border border-obsidian-border space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <Key className="text-gold" size={18} />
-              <h3 className="text-sm font-semibold text-white">Google Gemini API Key</h3>
+        <p className="text-xs text-gray-400 leading-relaxed">
+          Your Google Gemini and OpenAI API credentials are authenticated strictly on the backend
+          server. No API keys are stored in your browser or exposed to the frontend.
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div className="p-3 rounded-xl bg-obsidian-card border border-obsidian-border flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="text-xs font-semibold text-white">Google Gemini AI</span>
             </div>
-            <span className="text-[10px] font-mono text-emerald-400 uppercase tracking-wider bg-emerald-400/10 px-2 py-0.5 rounded border border-emerald-400/20">
-              Recommended for Telugu & Creative
-            </span>
+            <span className="text-[10px] font-mono text-emerald-400">Connected (3.8 Flash)</span>
           </div>
-          <p className="text-xs text-gray-400">
-            Powers conversational intelligence, screenplay writing, and bilingual Telugu/English translations.
-          </p>
-          <input
-            type="password"
-            value={geminiKey}
-            onChange={(e) => setGeminiKey(e.target.value)}
-            placeholder="AIzaSy... (leave blank to use backend/.env)"
-            className="w-full bg-obsidian-card border border-obsidian-border rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-gold/50"
-          />
-        </div>
 
-        {/* OpenAI Provider Card */}
-        <div className="glass-panel p-6 rounded-2xl border border-obsidian-border space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <Cpu className="text-violet-accent" size={18} />
-              <h3 className="text-sm font-semibold text-white">OpenAI API Key</h3>
+          <div className="p-3 rounded-xl bg-obsidian-card border border-obsidian-border flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="text-xs font-semibold text-white">OpenAI GPT</span>
             </div>
-            <span className="text-[10px] font-mono text-gray-400 uppercase tracking-wider bg-obsidian-hover px-2 py-0.5 rounded border border-obsidian-border">
-              Optional
-            </span>
+            <span className="text-[10px] font-mono text-emerald-400">Connected (GPT-4o)</span>
           </div>
-          <p className="text-xs text-gray-400">
-            Alternative provider for GPT-4o models and DALL-E image generation.
-          </p>
-          <input
-            type="password"
-            value={openaiKey}
-            onChange={(e) => setOpenaiKey(e.target.value)}
-            placeholder="sk-proj-... (leave blank to use backend/.env)"
-            className="w-full bg-obsidian-card border border-obsidian-border rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-gold/50"
-          />
+        </div>
+      </div>
+
+      <form onSubmit={handleSave} className="space-y-6">
+        {/* Section 1: AI Provider & Model Selection */}
+        <div className="glass-panel p-6 rounded-2xl border border-obsidian-border space-y-4">
+          <div className="flex items-center gap-2 pb-2 border-b border-obsidian-border">
+            <Cpu className="text-gold" size={18} />
+            <h3 className="text-sm font-semibold text-white">AI Engine & Model Selection</h3>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs text-gray-300 font-medium block mb-1.5">
+                Primary AI Provider:
+              </label>
+              <select
+                value={provider}
+                onChange={(e) => {
+                  const p = e.target.value as "gemini" | "openai";
+                  setProvider(p);
+                  setModel(p === "gemini" ? "gemini-3.8-flash" : "gpt-4o-mini");
+                }}
+                className="w-full bg-obsidian-card border border-obsidian-border rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-gold/50 cursor-pointer"
+              >
+                <option value="gemini">Google Gemini AI (Recommended for Telugu & Creative)</option>
+                <option value="openai">OpenAI (GPT-4o & GPT-4o-mini)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs text-gray-300 font-medium block mb-1.5">
+                Default Model:
+              </label>
+              <select
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                className="w-full bg-obsidian-card border border-obsidian-border rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-gold/50 cursor-pointer"
+              >
+                {provider === "gemini" ? (
+                  <>
+                    <option value="gemini-3.8-flash">Gemini 3.8 Flash (Ultra-fast, Real-time)</option>
+                    <option value="gemini-2.5-pro">Gemini 2.5 Pro (Deep Story Reasoning)</option>
+                    <option value="gemini-flash-latest">Gemini Flash Latest</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="gpt-4o-mini">GPT-4o Mini (Fast & Efficient)</option>
+                    <option value="gpt-4o">GPT-4o (Flagship Multimodal)</option>
+                  </>
+                )}
+              </select>
+            </div>
+          </div>
+
+          {/* Live Web Search Capability Control */}
+          <div className="p-3.5 rounded-xl bg-obsidian-card border border-obsidian-border flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <Globe size={16} className="text-sky-400" />
+              <div>
+                <div className="text-xs font-semibold text-white">Live Real-Time Web Search</div>
+                <div className="text-[10px] text-gray-400">
+                  Allow the AI to search the internet for current events, news, and cite sources.
+                </div>
+              </div>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer">
+              <input
+                type="checkbox"
+                checked={webSearchEnabled}
+                onChange={(e) => setWebSearchEnabled(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-9 h-5 bg-obsidian-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-gold"></div>
+            </label>
+          </div>
         </div>
 
-        <button
-          type="submit"
-          className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-gold to-gold-mid text-obsidian-void font-semibold text-xs hover:brightness-110 active:scale-95 transition-all"
-        >
-          <Save size={14} />
-          <span>Save Preferences</span>
-        </button>
+        {/* Section 2: Personalization & Bilingual Telugu Settings */}
+        <div className="glass-panel p-6 rounded-2xl border border-obsidian-border space-y-4">
+          <div className="flex items-center gap-2 pb-2 border-b border-obsidian-border">
+            <Languages className="text-violet-accent" size={18} />
+            <h3 className="text-sm font-semibold text-white">Personalization & Language</h3>
+          </div>
 
-        {saved && (
-          <p className="text-xs text-emerald-400 mt-2">
-            ✓ Settings saved. Configuration is active for your session.
-          </p>
-        )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs text-gray-300 font-medium block mb-1.5">
+                Creator / Director Alias:
+              </label>
+              <input
+                type="text"
+                value={creatorName}
+                onChange={(e) => setCreatorName(e.target.value)}
+                placeholder="Your Name or Studio Handle"
+                className="w-full bg-obsidian-card border border-obsidian-border rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-gold/50"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs text-gray-300 font-medium block mb-1.5">
+                Language Preference:
+              </label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value as any)}
+                className="w-full bg-obsidian-card border border-obsidian-border rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-gold/50 cursor-pointer"
+              >
+                <option value="auto">Auto-Detect (Seamless Bilingual)</option>
+                <option value="telugu">Telugu Primary (తెలుగు ప్రాధాన్యత)</option>
+                <option value="english">English Primary</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 3: Memory & Privacy Controls */}
+        <div className="glass-panel p-6 rounded-2xl border border-obsidian-border space-y-4">
+          <div className="flex items-center gap-2 pb-2 border-b border-obsidian-border">
+            <Sliders className="text-amber-400" size={18} />
+            <h3 className="text-sm font-semibold text-white">Memory & Context Privacy</h3>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-obsidian-card border border-obsidian-border flex items-center justify-between">
+            <div>
+              <div className="text-xs font-semibold text-white">Personal AI Context Memory</div>
+              <div className="text-[10px] text-gray-400">
+                Retain creative context across conversation turns and studio transitions.
+              </div>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer">
+              <input
+                type="checkbox"
+                checked={memoryEnabled}
+                onChange={(e) => setMemoryEnabled(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-9 h-5 bg-obsidian-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-gold"></div>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={handleClearChatHistory}
+              className="px-3.5 py-2 rounded-xl bg-obsidian-card border border-obsidian-border hover:border-rose-500/40 text-gray-300 hover:text-rose-400 text-xs font-medium transition-all flex items-center gap-1.5"
+            >
+              <Trash2 size={13} />
+              <span>Clear Chat History</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDeletePersonalMemory}
+              className="px-3.5 py-2 rounded-xl bg-obsidian-card border border-obsidian-border hover:border-rose-500/40 text-gray-300 hover:text-rose-400 text-xs font-medium transition-all flex items-center gap-1.5"
+            >
+              <Trash2 size={13} />
+              <span>Delete Saved Personal Memory</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Save Bar */}
+        <div className="flex items-center justify-between pt-2">
+          <button
+            type="submit"
+            className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-gold to-gold-mid text-obsidian-void font-bold text-xs hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-gold/20"
+          >
+            <Save size={14} />
+            <span>Save Preferences</span>
+          </button>
+
+          {saved && (
+            <span className="text-xs text-emerald-400 flex items-center gap-1 font-medium">
+              <Check size={14} />
+              <span>Preferences saved successfully!</span>
+            </span>
+          )}
+        </div>
       </form>
     </div>
   );

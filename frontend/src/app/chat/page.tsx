@@ -17,6 +17,8 @@ import {
   Users,
   Film,
   Volume2,
+  Cpu,
+  Globe,
 } from "lucide-react";
 import { LavenoraLogo } from "@/components/brand/LavenoraLogo";
 import { createProjectFromPrompt } from "@/lib/store/projectStore";
@@ -26,6 +28,7 @@ interface Message {
   role: "user" | "assistant";
   content: string;
   timestamp: string;
+  provider?: string;
   studioLinks?: {
     video?: boolean;
     story?: boolean;
@@ -39,17 +42,33 @@ function ChatContent() {
   const router = useRouter();
   const initialPrompt = searchParams.get("prompt");
 
+  const [selectedProvider, setSelectedProvider] = useState<"gemini" | "openai">("gemini");
+  const [selectedModel, setSelectedModel] = useState<string>("gemini-3.8-flash");
+
+  // Load preferences from localStorage on mount
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("lavenora_user_preferences");
+      if (stored) {
+        const p = JSON.parse(stored);
+        if (p.provider) setSelectedProvider(p.provider);
+        if (p.model) setSelectedModel(p.model);
+        if (p.language) setLanguageMode(p.language);
+      }
+    } catch (e) {}
+  }, []);
+
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
       role: "assistant",
       content:
-        "Welcome to **LAVENORA**. I am your personal AI Creative Intelligence Agent.\n\n" +
-        "You can speak to me naturally in **English** or **Telugu (తెలుగు)**. Try giving any prompt:\n" +
+        "Welcome to **LAVENORA**. I am your personal AI Creative Intelligence Agent powered by **Gemini 3.8 Flash** and **OpenAI**.\n\n" +
+        "You can speak to me naturally in **English** or **Telugu (తెలుగు)** with **Live Web Search** enabled for real-time questions, news, and storytelling. Try asking:\n" +
+        "- *\"What is the latest space or tech news today?\"*\n" +
         "- *\"Create a 3D cartoon about a boy discovering a magical dragon in the forest with Telugu dialogues\"*\n" +
-        "- *\"Write a movie screenplay with scene breakdown and camera directions\"*\n" +
-        "- *\"Design a consistent hero character with distinct visual traits\"*\n\n" +
-        "What would you like to imagine or create today?",
+        "- *\"Write a movie screenplay with scene breakdown and camera directions\"*\n\n" +
+        "What would you like to explore or create today?",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
   ]);
@@ -89,8 +108,8 @@ function ChatContent() {
     const text = (contentToSend || input).trim();
     if (!text || isStreaming) return;
 
-    // Detect type and save to project store
-    const project = createProjectFromPrompt(text);
+    // Detect type and save to project store for creative studios
+    createProjectFromPrompt(text);
 
     const userMessage: Message = {
       id: "user-" + Date.now(),
@@ -105,6 +124,7 @@ function ChatContent() {
       role: "assistant",
       content: "",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      provider: selectedProvider === "gemini" ? "Gemini 3.8 Flash" : "OpenAI",
       studioLinks: {
         video: true,
         story: true,
@@ -118,7 +138,7 @@ function ChatContent() {
     setIsStreaming(true);
 
     try {
-      // Call Next.js App Router stream endpoint which handles FastAPI proxying & fallback
+      // Call Next.js App Router stream endpoint which forwards to FastAPI backend with real Gemini/OpenAI
       const response = await fetch("/api/v1/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -128,6 +148,8 @@ function ChatContent() {
             content: m.content,
           })),
           language: languageMode,
+          provider: selectedProvider,
+          model: selectedModel,
         }),
       });
 
@@ -185,7 +207,7 @@ function ChatContent() {
                 ...msg,
                 content:
                   msg.content ||
-                  `⚠️ Stream notice: ${err.message}. Showing structured production output.`,
+                  `⚠️ Connection Notice: Could not stream from backend. Please ensure backend is running with 'uvicorn app.main:app'.\n\nError: ${err.message}`,
               }
             : msg
         )
@@ -217,24 +239,55 @@ function ChatContent() {
   return (
     <div className="flex flex-col h-full bg-obsidian-void relative">
       {/* Top Chat Bar */}
-      <div className="h-12 border-b border-obsidian-border px-6 flex items-center justify-between bg-obsidian-card/40 flex-shrink-0">
+      <div className="h-12 border-b border-obsidian-border px-4 md:px-6 flex items-center justify-between bg-obsidian-card/40 flex-shrink-0">
         <div className="flex items-center gap-2">
           <Bot size={16} className="text-gold" />
-          <span className="text-xs font-semibold text-gray-200 uppercase tracking-wider font-mono">
-            Conversational Agent & Director
+          <span className="text-xs font-semibold text-gray-200 uppercase tracking-wider font-mono hidden sm:inline">
+            Personal AI Agent
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono flex items-center gap-1">
+            <Globe size={10} />
+            Live Search Active
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          {/* Provider / Model Selector */}
+          <div className="flex items-center gap-1.5 bg-obsidian-card px-2.5 py-1 rounded-lg border border-obsidian-border text-xs">
+            <Cpu size={12} className="text-gold" />
+            <select
+              value={`${selectedProvider}:${selectedModel}`}
+              onChange={(e) => {
+                const [p, m] = e.target.value.split(":");
+                setSelectedProvider(p as "gemini" | "openai");
+                setSelectedModel(m);
+              }}
+              className="bg-transparent text-gray-300 text-xs focus:outline-none cursor-pointer"
+            >
+              <option value="gemini:gemini-3.8-flash" className="bg-obsidian-card text-white">
+                Gemini 3.8 Flash (Live Web)
+              </option>
+              <option value="gemini:gemini-2.5-pro" className="bg-obsidian-card text-white">
+                Gemini 2.5 Pro
+              </option>
+              <option value="openai:gpt-4o-mini" className="bg-obsidian-card text-white">
+                OpenAI GPT-4o-mini
+              </option>
+              <option value="openai:gpt-4o" className="bg-obsidian-card text-white">
+                OpenAI GPT-4o
+              </option>
+            </select>
+          </div>
+
           {/* Language Selector */}
           <div className="flex items-center gap-1.5 bg-obsidian-card px-2.5 py-1 rounded-lg border border-obsidian-border text-xs">
-            <Languages size={13} className="text-violet-accent" />
+            <Languages size={12} className="text-violet-accent" />
             <select
               value={languageMode}
               onChange={(e) => setLanguageMode(e.target.value as any)}
               className="bg-transparent text-gray-300 text-xs focus:outline-none cursor-pointer"
             >
-              <option value="auto" className="bg-obsidian-card text-white">Language: Auto</option>
+              <option value="auto" className="bg-obsidian-card text-white">Lang: Auto</option>
               <option value="telugu" className="bg-obsidian-card text-white">Telugu (తెలుగు)</option>
               <option value="english" className="bg-obsidian-card text-white">English</option>
             </select>
@@ -288,7 +341,7 @@ function ChatContent() {
                 {!isUser && message.studioLinks && message.content.length > 80 && (
                   <div className="mt-4 pt-3 border-t border-obsidian-border/50 flex flex-wrap items-center gap-2">
                     <span className="text-[10px] text-gray-400 font-mono uppercase tracking-wider mr-1">
-                      Explore Studios:
+                      Explore in Studio:
                     </span>
                     <Link
                       href="/studio/video"
@@ -357,7 +410,7 @@ function ChatContent() {
         {isStreaming && (
           <div className="flex items-center gap-2 text-xs text-gold animate-pulse pl-12">
             <Sparkles size={14} />
-            <span>LAVENORA is synthesizing creative production in Telugu and English...</span>
+            <span>LAVENORA is generating real-time AI response with Live Web Search...</span>
           </div>
         )}
 
@@ -379,8 +432,8 @@ function ChatContent() {
             onChange={(e) => setInput(e.target.value)}
             placeholder={
               languageMode === "telugu"
-                ? "తెలుగులో మీ ఆలోచన లేదా ప్రాంప్ట్ ఇక్కడ టైప్ చేయండి..."
-                : "Ask LAVENORA to create a 3D cartoon, screenplay, character anchor, or cinematic video..."
+                ? "తెలుగులో మీ ప్రశ్న లేదా ఆలోచనను ఇక్కడ టైప్ చేయండి..."
+                : "Ask LAVENORA anything, search recent news, or draft creative productions..."
             }
             disabled={isStreaming}
             className="flex-1 bg-obsidian-card border border-obsidian-border rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gold/50 transition-colors disabled:opacity-50"
@@ -403,7 +456,7 @@ export default function ChatPage() {
     <Suspense
       fallback={
         <div className="flex items-center justify-center h-full text-gold text-xs animate-pulse">
-          Loading LAVENORA Chat Engine...
+          Loading LAVENORA AI Chat Engine...
         </div>
       }
     >
