@@ -25,7 +25,6 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
-!frontend/src/lib/
 
 # =========================
 # Node / Next.js
@@ -121,13 +120,6 @@ coverage/
 lib-cov
 
 # =========================
-# OS / Editor
-# =========================
-.DS_Store
-Thumbs.db
-.vscode-test
-
-# =========================
 # Python tools
 # =========================
 .pytest_cache/
@@ -135,6 +127,9 @@ Thumbs.db
 .ruff_cache/
 
 # =========================
-# Local IDE
+# OS / Editor
 # =========================
+.DS_Store
+Thumbs.db
+.vscode-test
 .idea/

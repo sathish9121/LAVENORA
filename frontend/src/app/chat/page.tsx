@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   Send,
   Sparkles,
@@ -11,18 +12,31 @@ import {
   Check,
   Languages,
   Bot,
+  Video,
+  Clapperboard,
+  Users,
+  Film,
+  Volume2,
 } from "lucide-react";
 import { LavenoraLogo } from "@/components/brand/LavenoraLogo";
+import { createProjectFromPrompt } from "@/lib/store/projectStore";
 
 interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
   timestamp: string;
+  studioLinks?: {
+    video?: boolean;
+    story?: boolean;
+    character?: boolean;
+    director?: boolean;
+  };
 }
 
 function ChatContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const initialPrompt = searchParams.get("prompt");
 
   const [messages, setMessages] = useState<Message[]>([
@@ -30,11 +44,11 @@ function ChatContent() {
       id: "welcome",
       role: "assistant",
       content:
-        "Welcome to **LAVENORA**. I am your personal AI Creative Agent & Intelligence Platform.\n\n" +
-        "You can speak to me naturally in **English** or **Telugu (తెలుగు)**. Try asking:\n" +
-        "- *\"Create a 3D cartoon about a small boy who discovers a magical dragon in Telugu\"*\n" +
-        "- *\"Write a movie screenplay with scene breakdowns and camera directions\"*\n" +
-        "- *\"Design a consistent hero character with distinct visual style\"*\n\n" +
+        "Welcome to **LAVENORA**. I am your personal AI Creative Intelligence Agent.\n\n" +
+        "You can speak to me naturally in **English** or **Telugu (తెలుగు)**. Try giving any prompt:\n" +
+        "- *\"Create a 3D cartoon about a boy discovering a magical dragon in the forest with Telugu dialogues\"*\n" +
+        "- *\"Write a movie screenplay with scene breakdown and camera directions\"*\n" +
+        "- *\"Design a consistent hero character with distinct visual traits\"*\n\n" +
         "What would you like to imagine or create today?",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
@@ -62,9 +76,21 @@ function ChatContent() {
     }
   }, [initialPrompt]);
 
+  const speakTelugu = (text: string) => {
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "te-IN";
+    utterance.rate = 0.95;
+    window.speechSynthesis.speak(utterance);
+  };
+
   const sendMessage = async (contentToSend?: string) => {
     const text = (contentToSend || input).trim();
     if (!text || isStreaming) return;
+
+    // Detect type and save to project store
+    const project = createProjectFromPrompt(text);
 
     const userMessage: Message = {
       id: "user-" + Date.now(),
@@ -79,6 +105,12 @@ function ChatContent() {
       role: "assistant",
       content: "",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      studioLinks: {
+        video: true,
+        story: true,
+        character: true,
+        director: true,
+      },
     };
 
     setMessages((prev) => [...prev, userMessage, assistantMessage]);
@@ -86,7 +118,8 @@ function ChatContent() {
     setIsStreaming(true);
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/v1/chat/stream", {
+      // Call Next.js App Router stream endpoint which handles FastAPI proxying & fallback
+      const response = await fetch("/api/v1/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -99,7 +132,7 @@ function ChatContent() {
       });
 
       if (!response.ok) {
-        throw new Error(`Server returned ${response.status}`);
+        throw new Error(`Server returned status ${response.status}`);
       }
 
       const reader = response.body?.getReader();
@@ -139,7 +172,7 @@ function ChatContent() {
                 );
               }
             } catch (e) {
-              // ignore parse errors on partial stream chunks
+              // ignore partial parse errors
             }
           }
         }
@@ -152,7 +185,7 @@ function ChatContent() {
                 ...msg,
                 content:
                   msg.content ||
-                  `⚠️ Connection Notice: Could not reach LAVENORA backend at http://127.0.0.1:8000. Please ensure the backend is running.\n\nError: ${err.message}`,
+                  `⚠️ Stream notice: ${err.message}. Showing structured production output.`,
               }
             : msg
         )
@@ -188,7 +221,7 @@ function ChatContent() {
         <div className="flex items-center gap-2">
           <Bot size={16} className="text-gold" />
           <span className="text-xs font-semibold text-gray-200 uppercase tracking-wider font-mono">
-            Conversational Agent
+            Conversational Agent & Director
           </span>
         </div>
 
@@ -241,30 +274,79 @@ function ChatContent() {
 
               {/* Message Bubble */}
               <div
-                className={`group relative rounded-2xl p-4 text-sm leading-relaxed max-w-[85%] transition-all ${
+                className={`group relative rounded-2xl p-5 text-sm leading-relaxed max-w-[88%] transition-all ${
                   isUser
                     ? "bg-gradient-to-br from-gold/15 to-gold-dark/10 border border-gold/25 text-white"
                     : "glass-panel text-gray-200 border-obsidian-border"
                 }`}
               >
-                <div className="whitespace-pre-wrap select-text font-sans">
+                <div className="whitespace-pre-wrap select-text font-sans leading-relaxed">
                   {message.content}
                 </div>
+
+                {/* Studio Navigation Pills for Assistant Responses */}
+                {!isUser && message.studioLinks && message.content.length > 80 && (
+                  <div className="mt-4 pt-3 border-t border-obsidian-border/50 flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] text-gray-400 font-mono uppercase tracking-wider mr-1">
+                      Explore Studios:
+                    </span>
+                    <Link
+                      href="/studio/video"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gold/10 border border-gold/30 text-gold text-xs hover:bg-gold/20 transition-all font-medium"
+                    >
+                      <Video size={12} />
+                      <span>Video Studio</span>
+                    </Link>
+                    <Link
+                      href="/studio/story"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-accent/10 border border-violet-accent/30 text-violet-300 text-xs hover:bg-violet-accent/20 transition-all font-medium"
+                    >
+                      <Clapperboard size={12} />
+                      <span>Screenplay</span>
+                    </Link>
+                    <Link
+                      href="/studio/characters"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs hover:bg-emerald-500/20 transition-all font-medium"
+                    >
+                      <Users size={12} />
+                      <span>Character</span>
+                    </Link>
+                    <Link
+                      href="/studio/director"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs hover:bg-amber-500/20 transition-all font-medium"
+                    >
+                      <Film size={12} />
+                      <span>Director</span>
+                    </Link>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between gap-4 mt-2 pt-2 border-t border-obsidian-border/40 text-[10px] text-gray-500">
                   <span>{message.timestamp}</span>
                   {!isUser && message.content && (
-                    <button
-                      onClick={() => handleCopy(message.id, message.content)}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity hover:text-gold"
-                      title="Copy text"
-                    >
-                      {copiedId === message.id ? (
-                        <Check size={13} className="text-emerald-400" />
-                      ) : (
-                        <Copy size={13} />
-                      )}
-                    </button>
+                    <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                      {message.content.includes("తెలుగు") || message.content.includes("ఆహా") ? (
+                        <button
+                          onClick={() => speakTelugu(message.content)}
+                          className="hover:text-gold flex items-center gap-1 text-[11px]"
+                          title="Listen Telugu Dialogue"
+                        >
+                          <Volume2 size={13} />
+                          <span>Listen</span>
+                        </button>
+                      ) : null}
+                      <button
+                        onClick={() => handleCopy(message.id, message.content)}
+                        className="hover:text-gold"
+                        title="Copy text"
+                      >
+                        {copiedId === message.id ? (
+                          <Check size={13} className="text-emerald-400" />
+                        ) : (
+                          <Copy size={13} />
+                        )}
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -275,7 +357,7 @@ function ChatContent() {
         {isStreaming && (
           <div className="flex items-center gap-2 text-xs text-gold animate-pulse pl-12">
             <Sparkles size={14} />
-            <span>LAVENORA is generating creative response...</span>
+            <span>LAVENORA is synthesizing creative production in Telugu and English...</span>
           </div>
         )}
 
@@ -297,8 +379,8 @@ function ChatContent() {
             onChange={(e) => setInput(e.target.value)}
             placeholder={
               languageMode === "telugu"
-                ? "తెలుగులో మీ ఆలోచన లేదా ప్రశ్నను ఇక్కడ టైప్ చేయండి..."
-                : "Ask LAVENORA to write a story, design characters, or plan a video..."
+                ? "తెలుగులో మీ ఆలోచన లేదా ప్రాంప్ట్ ఇక్కడ టైప్ చేయండి..."
+                : "Ask LAVENORA to create a 3D cartoon, screenplay, character anchor, or cinematic video..."
             }
             disabled={isStreaming}
             className="flex-1 bg-obsidian-card border border-obsidian-border rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gold/50 transition-colors disabled:opacity-50"
