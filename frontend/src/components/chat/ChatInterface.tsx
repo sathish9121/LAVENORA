@@ -33,6 +33,7 @@ import {
   addOptimisticConversation,
   AttachmentItem,
   ChatMessageItem,
+  RoutingMetadata,
 } from "@/lib/services/conversationService";
 
 function formatFileSize(bytes?: number): string {
@@ -54,8 +55,8 @@ export function ChatInterface() {
   const initialPrompt = searchParams.get("prompt");
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(convIdFromUrl);
-  const [selectedProvider, setSelectedProvider] = useState<"gemini" | "openai">("gemini");
-  const [selectedModel, setSelectedModel] = useState<string>("gemini-flash-lite-latest");
+  const [selectedProvider, setSelectedProvider] = useState<"gemini" | "openai" | "auto">("auto");
+  const [selectedModel, setSelectedModel] = useState<string>("auto");
   const [languageMode, setLanguageMode] = useState<"auto" | "telugu" | "english">("auto");
 
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
@@ -63,6 +64,7 @@ export function ChatInterface() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
   const [activeToolStatus, setActiveToolStatus] = useState<string | null>(null);
+  const [activeRoutingInfo, setActiveRoutingInfo] = useState<RoutingMetadata | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Attachment state
@@ -92,14 +94,19 @@ export function ChatInterface() {
 
   // Save preferences
   const handleProviderModelChange = (val: string) => {
-    const [p, m] = val.split(":");
-    setSelectedProvider(p as "gemini" | "openai");
-    setSelectedModel(m);
+    if (val === "auto:auto" || val === "auto") {
+      setSelectedProvider("auto");
+      setSelectedModel("auto");
+    } else {
+      const [p, m] = val.split(":");
+      setSelectedProvider(p as "gemini" | "openai");
+      setSelectedModel(m);
+    }
     try {
       const stored = localStorage.getItem("lavenora_user_preferences") || "{}";
       const obj = JSON.parse(stored);
-      obj.provider = p;
-      obj.model = m;
+      obj.provider = val.startsWith("auto") ? "auto" : val.split(":")[0];
+      obj.model = val.startsWith("auto") ? "auto" : val.split(":")[1];
       localStorage.setItem("lavenora_user_preferences", JSON.stringify(obj));
     } catch (e) {}
   };
@@ -425,6 +432,7 @@ export function ChatInterface() {
 
       let accumulated = "";
       let currentTool = "";
+      let currentRouting: RoutingMetadata | null = null;
 
       while (true) {
         const { value, done } = await reader.read();
@@ -440,6 +448,24 @@ export function ChatInterface() {
 
             try {
               const data = JSON.parse(jsonStr);
+
+              // Routing event for transparency indicator
+              if (data.type === "routing") {
+                currentRouting = {
+                  mode: data.mode,
+                  model: data.display_name || data.model,
+                  category: data.category,
+                  complexity: data.complexity,
+                  reason: data.reason,
+                };
+                setActiveRoutingInfo(currentRouting);
+              }
+
+              // Fallback failover event
+              if (data.type === "fallback") {
+                currentTool = `Failover to ${data.fallback_model}...`;
+                setActiveToolStatus(currentTool);
+              }
 
               // Finished event with conversation metadata
               if (data.type === "done" || data.done) {
@@ -531,6 +557,7 @@ export function ChatInterface() {
                         ...msg,
                         content: accumulated,
                         toolStatus: currentTool || msg.toolStatus,
+                        routingInfo: currentRouting || msg.routingInfo,
                       }
                     : msg
                 )
@@ -615,14 +642,20 @@ export function ChatInterface() {
               onChange={(e) => handleProviderModelChange(e.target.value)}
               className="bg-transparent text-gray-200 text-xs focus:outline-none cursor-pointer"
             >
+              <option value="auto:auto" className="bg-obsidian-card text-gold font-medium">
+                ✨ Auto (Intelligent Routing)
+              </option>
               <option value="gemini:gemini-flash-lite-latest" className="bg-obsidian-card text-white">
-                Gemini Flash-Lite (Fast & Multimodal)
+                Gemini Flash-Lite (Fast)
+              </option>
+              <option value="gemini:gemini-2.5-flash" className="bg-obsidian-card text-white">
+                Gemini 2.5 Flash
+              </option>
+              <option value="gemini:gemini-2.5-pro" className="bg-obsidian-card text-white">
+                Gemini 2.5 Pro (Deep Reasoning)
               </option>
               <option value="gemini:gemini-3.5-flash-lite" className="bg-obsidian-card text-white">
                 Gemini 3.5 Flash-Lite
-              </option>
-              <option value="gemini:gemini-3.8-flash" className="bg-obsidian-card text-white">
-                Gemini 3.8 Flash
               </option>
               <option value="openai:gpt-4o-mini" className="bg-obsidian-card text-white">
                 OpenAI GPT-4o-mini
@@ -783,6 +816,17 @@ export function ChatInterface() {
                 return (
                   <div key={message.id} className="flex justify-start w-full group">
                     <div className="max-w-2xl text-left w-full">
+                      {/* Routing Transparency Indicator */}
+                      {message.routingInfo && (
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 mb-2 rounded text-[11px] font-mono bg-gold/10 text-gold/90 border border-gold/20 shadow-sm">
+                          <span className="font-semibold">{message.routingInfo.mode === "auto" ? "Auto Mode" : "Manual Mode"}</span>
+                          <span className="text-gray-500">•</span>
+                          <span className="capitalize">{message.routingInfo.category.replace(/_/g, " ")}</span>
+                          <span className="text-gray-500">•</span>
+                          <span className="text-gray-300 font-sans">{message.routingInfo.model}</span>
+                        </div>
+                      )}
+
                       {/* Tool indicator if tool executed */}
                       {message.toolStatus && (
                         <div className="text-[11px] text-gold font-mono flex items-center gap-1.5 mb-2">
@@ -853,7 +897,12 @@ export function ChatInterface() {
               {isStreaming && (
                 <div className="flex items-center gap-2 text-xs text-gold font-mono animate-pulse">
                   <Sparkles size={13} className="animate-spin" />
-                  <span>{activeToolStatus || "Thinking..."}</span>
+                  <span>
+                    {activeToolStatus ||
+                      (activeRoutingInfo
+                        ? `${activeRoutingInfo.mode === "auto" ? "Auto Mode" : "Manual Mode"} · ${activeRoutingInfo.category.replace(/_/g, " ")} · ${activeRoutingInfo.model}`
+                        : "Thinking...")}
+                  </span>
                 </div>
               )}
 

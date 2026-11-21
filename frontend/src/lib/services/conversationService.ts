@@ -21,6 +21,14 @@ export interface ConversationSummary {
   last_message?: string;
 }
 
+export interface RoutingMetadata {
+  mode: string;
+  model: string;
+  category: string;
+  complexity?: string;
+  reason?: string;
+}
+
 export interface ChatMessageItem {
   id: string;
   role: "user" | "assistant";
@@ -29,6 +37,7 @@ export interface ChatMessageItem {
   attachments?: AttachmentItem[];
   timestamp: string;
   toolStatus?: string;
+  routingInfo?: RoutingMetadata;
   failed?: boolean;
 }
 

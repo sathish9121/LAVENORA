@@ -24,8 +24,7 @@ class OpenAIProvider(BaseLLMProvider):
         system_prompt: Optional[str] = None
     ) -> AsyncGenerator[str, None]:
         if not self.api_key:
-            yield "⚠️ Configuration Notice: OPENAI_API_KEY is not configured in backend environment."
-            return
+            raise ValueError("OPENAI_API_KEY is not configured in backend environment.")
 
         target_model = model or "gpt-4o-mini"
         headers = {
@@ -100,8 +99,7 @@ class OpenAIProvider(BaseLLMProvider):
                 async with client.stream("POST", self.BASE_URL, headers=headers, json=payload) as response:
                     if response.status_code != 200:
                         err = await response.aread()
-                        yield f"Error from OpenAI API ({response.status_code}): {err.decode('utf-8')}"
-                        return
+                        raise RuntimeError(f"OpenAI API Error ({response.status_code}): {err.decode('utf-8')}")
 
                     async for line in response.aiter_lines():
                         if line.startswith("data: "):
@@ -117,7 +115,7 @@ class OpenAIProvider(BaseLLMProvider):
                             except Exception:
                                 continue
             except Exception as e:
-                yield f"⚠️ OpenAI Connection Error: {str(e)}"
+                raise RuntimeError(f"OpenAI API Failure: {str(e)}")
 
     async def generate_text(
         self,

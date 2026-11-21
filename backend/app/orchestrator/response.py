@@ -76,6 +76,35 @@ class ResponseEngine:
         })
 
     @classmethod
+    def routing_chunk(
+        cls,
+        mode: str,
+        provider: str,
+        model: str,
+        display_name: str,
+        category: str,
+        complexity: str,
+        reason: str
+    ) -> str:
+        return cls.sse_event("routing", {
+            "mode": mode,
+            "provider": provider,
+            "model": model,
+            "display_name": display_name,
+            "category": category,
+            "complexity": complexity,
+            "reason": reason
+        })
+
+    @classmethod
+    def fallback_chunk(cls, original_model: str, fallback_model: str, reason: str) -> str:
+        return cls.sse_event("fallback", {
+            "original_model": original_model,
+            "fallback_model": fallback_model,
+            "reason": reason
+        })
+
+    @classmethod
     def error_chunk(cls, error_message: str) -> str:
         return cls.sse_event("error", {"error": error_message})
 

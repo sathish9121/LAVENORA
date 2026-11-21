@@ -235,8 +235,9 @@ export default function SettingsPage() {
                 {provider === "gemini" ? (
                   <>
                     <option value="gemini-flash-lite-latest">Gemini Flash-Lite (Fast & Verified)</option>
+                    <option value="gemini-2.5-flash">Gemini 2.5 Flash (General Knowledge & Coding)</option>
+                    <option value="gemini-2.5-pro">Gemini 2.5 Pro (Deep Reasoning & Architecture)</option>
                     <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Creative Speed)</option>
-                    <option value="gemini-3.8-flash">Gemini 3.8 Flash (Multimodal Directorship)</option>
                   </>
                 ) : (
                   <>

@@ -1,15 +1,19 @@
 import json
 import uuid
 import re
+import time
 from datetime import datetime
 from typing import AsyncGenerator, List, Dict, Any, Optional
 from sqlalchemy import select, update
 from app.schemas.chat import ChatMessage, AttachmentMetadata
 from app.orchestrator.intent import classify_intent, TaskIntent
+from app.orchestrator.classification import request_classifier, ClassificationResult
 from app.orchestrator.response import response_engine
 from app.memory.context import ConversationContextEngine
 from app.memory.long_term import long_term_memory_engine
-from app.models.router import model_router
+from app.models.router import model_router, RoutingDecision
+from app.models.fallback import fallback_manager
+from app.core.telemetry import performance_telemetry
 from app.tools.registry import tool_registry
 from app.planner.executor import task_execution_engine
 from app.core.safety import sanitize_input
@@ -71,30 +75,58 @@ class AIOrchestrator:
             prompt = safety.sanitized_text
 
             # 3. Intelligent Request Understanding & Intent Classification
+            classification = request_classifier.classify(prompt, messages, attachments)
             intent = classify_intent(prompt, messages)
-            log_orchestration_event("intent_classified", {
+
+            log_orchestration_event("request_classified", {
+                "category": classification.category,
+                "complexity": classification.complexity,
                 "intent": intent.intent_type,
                 "task_type": intent.task_type,
-                "complexity": intent.complexity,
-                "tool": intent.recommended_tool,
-                "requires_tool": intent.requires_tool
+                "tool": intent.recommended_tool or classification.recommended_tool,
+                "requires_tool": intent.requires_tool or classification.requires_tool
             })
+
+            # 4. Intelligent Automatic Model Routing (Auto vs Manual)
+            routing_decision = model_router.route_request(
+                classification=classification,
+                user_provider=provider,
+                user_model=model
+            )
+
+            # Stream routing transparency chunk immediately for compact UI indicator
+            yield response_engine.routing_chunk(
+                mode=routing_decision.mode,
+                provider=routing_decision.provider,
+                model=routing_decision.model_id,
+                display_name=routing_decision.display_name,
+                category=routing_decision.category,
+                complexity=routing_decision.complexity,
+                reason=routing_decision.reason
+            )
 
             # Stream intent event to frontend
             yield response_engine.intent_chunk(intent)
 
-            # 4. Long-Term Memory Retrieval
+            # 5. Long-Term Memory Retrieval (Fast Path: Skip for casual greetings & pleasantries)
             memory_block = ""
-            recalled_memories = await long_term_memory_engine.search_relevant_memories(user_id or "default_user", prompt)
-            if recalled_memories:
-                memory_block = long_term_memory_engine.format_memories_for_prompt(recalled_memories)
-                yield response_engine.memory_recalled_chunk(
-                    len(recalled_memories),
-                    [m.get("key") or m.get("memory_category") or "preference" for m in recalled_memories]
-                )
+            if classification.category not in ["casual_conversation"] and user_id:
+                recalled_memories = await long_term_memory_engine.search_relevant_memories(user_id, prompt)
+                if recalled_memories:
+                    memory_block = long_term_memory_engine.format_memories_for_prompt(recalled_memories)
+                    yield response_engine.memory_recalled_chunk(
+                        len(recalled_memories),
+                        [m.get("key") or m.get("memory_category") or "preference" for m in recalled_memories]
+                    )
 
-            # 5. Tool Decision & Execution System
+            # 6. Tool Decision & Execution System
             tool_observation = ""
+
+            # Check if web search should be triggered by classification or intent
+            if classification.category == "web_search" and not intent.requires_tool:
+                intent.requires_tool = True
+                intent.recommended_tool = "web_search"
+                intent.tool_arguments = {"query": prompt, "max_results": 4}
 
             # Case A: Complex Multi-Step Task Planning
             if intent.is_complex_plan:
@@ -151,18 +183,6 @@ class AIOrchestrator:
                     yield response_engine.tool_result_chunk(tool_name, False, error=tool_result.error)
                     tool_observation += f"\n[Tool Execution Notice: {tool_result.error}]\n"
 
-            # 6. Intelligent Model Routing
-            try:
-                selected_provider, selected_model_name = model_router.resolve_provider_and_model(
-                    task_type=intent.intent_type,
-                    user_provider=provider,
-                    user_model=model
-                )
-            except ValueError as e:
-                yield response_engine.error_chunk(str(e))
-                yield response_engine.done_chunk()
-                return
-
             # 7. Formulate Context & Bilingual System Prompt
             language_directive = ""
             if intent.detected_language == "telugu" or language == "telugu" or "తెలుగు" in prompt:
@@ -191,7 +211,6 @@ class AIOrchestrator:
                 f"{memory_block}\n"
             )
 
-            # 7. Formulate Context & Bilingual System Prompt
             # Isolate turns strictly to current conversation session and compact context
             isolated_messages = self.context_engine.isolate_conversation_turns(messages)
             compacted_messages = self.context_engine.compact_context(isolated_messages, system_instruction)
@@ -206,21 +225,88 @@ class AIOrchestrator:
                     attachments=last_msg.attachments
                 )
 
-            # 8. Stream Response to Frontend and Collect Full Response
+            # 8. Stream Response to Frontend with Automatic Fallback
             accumulated_tokens = []
-            try:
-                async for token in selected_provider.stream_chat(
-                    messages=compacted_messages,
-                    model=selected_model_name,
-                    temperature=temperature,
-                    system_prompt=system_instruction
-                ):
-                    accumulated_tokens.append(token)
-                    yield response_engine.token_chunk(token)
-            except Exception as e:
-                err_msg = f"Model streaming failed: {str(e)}"
-                accumulated_tokens.append(f"\n\n⚠️ {err_msg}")
-                yield response_engine.error_chunk(err_msg)
+            active_provider_name = routing_decision.provider
+            active_model_name = routing_decision.model_id
+            attempted_models = {active_model_name}
+            max_attempts = 3
+            current_attempt = 0
+            streaming_succeeded = False
+            start_stream_time = time.time()
+            fallback_occurred = False
+            last_error_code = None
+
+            while current_attempt < max_attempts and not streaming_succeeded:
+                current_attempt += 1
+                try:
+                    active_provider = model_router.get_provider(active_provider_name)
+                    async for token in active_provider.stream_chat(
+                        messages=compacted_messages,
+                        model=active_model_name,
+                        temperature=temperature,
+                        system_prompt=system_instruction
+                    ):
+                        accumulated_tokens.append(token)
+                        yield response_engine.token_chunk(token)
+
+                    streaming_succeeded = True
+                except Exception as e:
+                    err_type = fallback_manager.classify_error(e)
+                    last_error_code = err_type
+
+                    # If tokens were already yielded midway, do not re-stream from scratch
+                    if len(accumulated_tokens) > 0:
+                        err_msg = f"\n\n⚠️ Streaming interrupted: {str(e)}"
+                        accumulated_tokens.append(err_msg)
+                        yield response_engine.error_chunk(err_msg)
+                        break
+
+                    # Otherwise, attempt automatic fallback
+                    fallback_candidate = fallback_manager.select_fallback_model(
+                        failed_model_id=active_model_name,
+                        attempted_models=attempted_models,
+                        required_capabilities=classification.required_capabilities,
+                        category=classification.category,
+                        complexity=classification.complexity
+                    )
+
+                    if fallback_candidate:
+                        fallback_occurred = True
+                        log_orchestration_event("model_fallback_triggered", {
+                            "failed_model": active_model_name,
+                            "fallback_model": fallback_candidate.model_id,
+                            "error": str(e),
+                            "attempt": current_attempt
+                        })
+                        yield response_engine.fallback_chunk(
+                            original_model=active_model_name,
+                            fallback_model=fallback_candidate.model_id,
+                            reason=f"Primary model unavailable ({err_type}). Auto failover to {fallback_candidate.display_name}."
+                        )
+                        active_model_name = fallback_candidate.model_id
+                        active_provider_name = fallback_candidate.provider
+                        attempted_models.add(active_model_name)
+                    else:
+                        err_msg = f"Model execution failed on {active_model_name}: {str(e)}"
+                        accumulated_tokens.append(f"\n\n⚠️ {err_msg}")
+                        yield response_engine.error_chunk(err_msg)
+                        break
+
+            total_latency = (time.time() - start_stream_time) * 1000
+            performance_telemetry.record_metrics(
+                mode=routing_decision.mode,
+                category=classification.category,
+                complexity=classification.complexity,
+                provider=active_provider_name,
+                model_id=active_model_name,
+                classification_ms=0.5,
+                model_selection_ms=1.0,
+                provider_latency_ms=total_latency,
+                total_latency_ms=total_latency,
+                fallback_occurred=fallback_occurred,
+                error_code=last_error_code
+            )
 
             full_assistant_reply = "".join(accumulated_tokens).strip()
 
@@ -260,7 +346,7 @@ class AIOrchestrator:
                         user_id=user_id or "default_user",
                         role="user",
                         content=raw_prompt,
-                        model=selected_model_name,
+                        model=active_model_name,
                         created_at=datetime.utcnow()
                     )
                     db_session.add(user_db_msg)
@@ -290,7 +376,7 @@ class AIOrchestrator:
                             user_id=user_id or "default_user",
                             role="assistant",
                             content=full_assistant_reply,
-                            model=selected_model_name,
+                            model=active_model_name,
                             created_at=datetime.utcnow()
                         )
                         db_session.add(asst_db_msg)
@@ -302,7 +388,7 @@ class AIOrchestrator:
 
             # 10. Emit final completion with conversation metadata
             yield response_engine.done_chunk(
-                model=selected_model_name,
+                model=active_model_name,
                 metadata={
                     "conversation_id": active_conv_id,
                     "title": conv_title
