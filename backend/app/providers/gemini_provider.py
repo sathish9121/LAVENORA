@@ -77,11 +77,10 @@ class GeminiProvider(BaseLLMProvider):
         target_model = self._map_model(model or settings.DEFAULT_LLM_MODEL)
 
         system_instruction_text = system_prompt or (
-            "You are LAVENORA — an elite Personal AI Agent & Creative Intelligence Platform. "
-            "Tagline: IMAGINE • CREATE • BEYOND. "
-            "You excel at natural conversation, real-time factual knowledge, screenplays, 3D cartoons, "
-            "and character consistency. You speak naturally in both English and Telugu (తెలుగు) when requested. "
-            "When live web search results are provided, cite sources with markdown links [Title](URL)."
+            "You are LAVENORA, an intelligent, helpful, and natural conversational AI assistant. "
+            "Respond directly and conversationally to the user's question without promotional intros or taglines. "
+            "You support English and Telugu fluently. "
+            "When live web search results are provided, answer factually and cite sources with markdown links [Title](URL)."
         )
 
         # Check if live web search is needed (only if NOT already grounded by Orchestrator)
