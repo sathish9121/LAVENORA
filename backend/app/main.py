@@ -10,6 +10,8 @@ from app.api.v1.orchestrator import router as orchestrator_router
 from app.api.v1.memory import router as memory_router
 from app.api.v1.tools import router as tools_router
 from app.api.v1.tasks import router as tasks_router
+from app.api.v1.conversations import router as conversations_router
+from app.api.v1.attachments import router as attachments_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -44,6 +46,8 @@ app.include_router(chat_router, prefix="/api/v1")
 app.include_router(memory_router, prefix="/api/v1")
 app.include_router(tools_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
+app.include_router(conversations_router, prefix="/api/v1")
+app.include_router(attachments_router, prefix="/api/v1")
 app.include_router(user_router, prefix="/api/v1")
 
 @app.get("/")

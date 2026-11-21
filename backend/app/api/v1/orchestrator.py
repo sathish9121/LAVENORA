@@ -28,6 +28,8 @@ async def stream_orchestrator(request: ChatStreamRequest, req: Request):
         ai_orchestrator.orchestrate_stream(
             messages=request.messages,
             user_id=user_id,
+            conversation_id=request.conversation_id,
+            attachments=request.attachments,
             provider=request.provider,
             model=request.model,
             language=request.language,

@@ -34,14 +34,51 @@ class GeminiProvider(BaseLLMProvider):
                 continue
             role = "user" if msg.role == "user" else "model"
             text = msg.content
+            parts = []
+
+            # Handle attachments on message
+            if msg.attachments:
+                for att in msg.attachments:
+                    # Ingest extracted document text into prompt
+                    if att.extracted_text:
+                        text = f"{att.extracted_text}\n\n" + text
+
+                    # Ingest image vision data
+                    if att.base64 and att.mime_type.startswith("image/"):
+                        parts.append({
+                            "inlineData": {
+                                "mimeType": att.mime_type,
+                                "data": att.base64
+                            }
+                        })
+                    # Ingest PDF data
+                    elif att.base64 and att.mime_type == "application/pdf":
+                        parts.append({
+                            "inlineData": {
+                                "mimeType": "application/pdf",
+                                "data": att.base64
+                            }
+                        })
+                    # Ingest video sampled frames
+                    elif att.frames:
+                        for frame_b64 in att.frames[:3]:
+                            parts.append({
+                                "inlineData": {
+                                    "mimeType": "image/jpeg",
+                                    "data": frame_b64
+                                }
+                            })
 
             # Inject search grounding into latest user message if provided
             if i == len(messages) - 1 and role == "user" and search_context:
                 text = f"{search_context}\nUser Question: {text}"
 
+            # Append text part
+            parts.append({"text": text or "Please analyze the attached media/file."})
+
             contents.append({
                 "role": role,
-                "parts": [{"text": text}]
+                "parts": parts
             })
         return contents
 

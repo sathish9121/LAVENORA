@@ -57,6 +57,35 @@ class OpenAIProvider(BaseLLMProvider):
             # Append search context to last user message if not already grounded
             if i == len(messages) - 1 and m.role == "user" and search_context:
                 content = f"{search_context}\nUser Question: {content}"
+
+            # Check for attachments
+            if m.attachments:
+                doc_texts = []
+                image_parts = []
+                for att in m.attachments:
+                    if att.extracted_text:
+                        doc_texts.append(att.extracted_text)
+                    if att.base64 and att.mime_type.startswith("image/"):
+                        image_parts.append({
+                            "type": "image_url",
+                            "image_url": {"url": f"data:{att.mime_type};base64,{att.base64}"}
+                        })
+                    elif att.frames:
+                        for fr in att.frames[:2]:
+                            image_parts.append({
+                                "type": "image_url",
+                                "image_url": {"url": f"data:image/jpeg;base64,{fr}"}
+                            })
+
+                if doc_texts:
+                    content = "\n\n".join(doc_texts) + f"\n\n{content}"
+
+                if image_parts:
+                    content_parts = [{"type": "text", "text": content or "Please analyze the attached image(s)."}]
+                    content_parts.extend(image_parts)
+                    formatted_messages.append({"role": m.role, "content": content_parts})
+                    continue
+
             formatted_messages.append({"role": m.role, "content": content})
 
         payload = {

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/navigation/Sidebar";
 import { TopBar } from "@/components/navigation/TopBar";
@@ -25,7 +25,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   return (
     <div className="bg-obsidian-void text-white min-h-screen flex antialiased">
-      <Sidebar />
+      <Suspense fallback={<aside className="w-64 h-screen bg-obsidian-card border-r border-obsidian-border" />}>
+        <Sidebar />
+      </Suspense>
       <div className="flex-1 flex flex-col h-screen overflow-hidden">
         <TopBar />
         <main className="flex-1 overflow-y-auto bg-obsidian-void relative">

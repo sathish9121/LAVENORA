@@ -1,7 +1,10 @@
 import json
-import asyncio
+import uuid
+import re
+from datetime import datetime
 from typing import AsyncGenerator, List, Dict, Any, Optional
-from app.schemas.chat import ChatMessage
+from sqlalchemy import select, update
+from app.schemas.chat import ChatMessage, AttachmentMetadata
 from app.orchestrator.intent import classify_intent, TaskIntent
 from app.orchestrator.response import response_engine
 from app.memory.context import ConversationContextEngine
@@ -11,12 +14,23 @@ from app.tools.registry import tool_registry
 from app.planner.executor import task_execution_engine
 from app.core.safety import sanitize_input
 from app.core.logging import ExecutionTimer, log_orchestration_event
+from app.db.session import AsyncSessionLocal
+from app.db.models import Conversation, Message, Attachment
+
+def generate_conversation_title(prompt: str) -> str:
+    """Generates a clean 3-6 word title from the user prompt."""
+    clean = re.sub(r"[^\w\s\u0C00-\u0C7F]", "", prompt).strip()
+    words = clean.split()
+    if not words:
+        return "New Conversation"
+    title = " ".join(words[:6])
+    return title.capitalize()
 
 class AIOrchestrator:
     """
     Central AI Orchestration Engine (The LAVENORA AI Brain).
-    Controls request analysis, memory retrieval, tool decision & execution,
-    model routing, context optimization, and real-time streaming response generation.
+    Controls request analysis, multimodal attachment ingestion, memory retrieval,
+    tool decision & execution, model routing, context optimization, and persistent chat storage.
     """
     def __init__(self):
         self.context_engine = ConversationContextEngine(max_tokens=4000, max_messages=15)
@@ -25,6 +39,8 @@ class AIOrchestrator:
         self,
         messages: List[ChatMessage],
         user_id: Optional[str] = "default_user",
+        conversation_id: Optional[str] = None,
+        attachments: Optional[List[AttachmentMetadata]] = None,
         provider: Optional[str] = None,
         model: Optional[str] = None,
         language: Optional[str] = "auto",
@@ -34,12 +50,17 @@ class AIOrchestrator:
             # 1. Extract and validate user prompt
             user_messages = [m for m in messages if m.role == "user"]
             if not user_messages:
-                yield response_engine.token_chunk("Please provide a creative prompt or question.")
+                yield response_engine.token_chunk("Please provide a prompt or question.")
                 yield response_engine.done_chunk()
                 return
 
-            raw_prompt = user_messages[-1].content
-            
+            last_user_msg = user_messages[-1]
+            raw_prompt = last_user_msg.content
+
+            # Attach multimodal attachments to the latest user message
+            if attachments and not last_user_msg.attachments:
+                last_user_msg.attachments = attachments
+
             # 2. Safety Check & Sanitization
             safety = sanitize_input(raw_prompt)
             if not safety.is_safe and safety.risk_score > 0.7:
@@ -84,7 +105,6 @@ class AIOrchestrator:
                     plan.objective
                 )
 
-                # Execute initial stages in the plan
                 async for plan_event in task_execution_engine.execute_plan(plan, {"user_id": user_id}):
                     yield f"data: {json.dumps(plan_event)}\n\n"
 
@@ -100,7 +120,6 @@ class AIOrchestrator:
 
                 if tool_result.success:
                     yield response_engine.tool_result_chunk(tool_name, True, output=tool_result.output)
-                    # Format tool observation for model context
                     if tool_name == "web_search":
                         tool_observation += tool_result.output.get("formatted_context", "")
                     elif tool_name == "web_reader":
@@ -168,6 +187,7 @@ class AIOrchestrator:
                 "- For technical & coding questions: explain clearly and provide clean, complete code blocks with explanations.\n"
                 "- For factual & current events: use provided live web search results factually, citing sources with markdown links [Title](URL).\n"
                 "- For memory & personal context queries: retrieve and use recalled facts accurately without fabricating details.\n"
+                "- When images, files, or videos are attached, analyze them thoroughly and refer to their contents directly.\n"
                 f"{memory_block}\n"
             )
 
@@ -178,11 +198,14 @@ class AIOrchestrator:
             if tool_observation:
                 last_msg = compacted_messages[-1]
                 compacted_messages[-1] = ChatMessage(
+                    id=last_msg.id,
                     role=last_msg.role,
-                    content=f"{tool_observation}\n\nUser Question: {last_msg.content}"
+                    content=f"{tool_observation}\n\nUser Question: {last_msg.content}",
+                    attachments=last_msg.attachments
                 )
 
-            # 8. Stream Response to Frontend
+            # 8. Stream Response to Frontend and Collect Full Response
+            accumulated_tokens = []
             try:
                 async for token in selected_provider.stream_chat(
                     messages=compacted_messages,
@@ -190,11 +213,98 @@ class AIOrchestrator:
                     temperature=temperature,
                     system_prompt=system_instruction
                 ):
+                    accumulated_tokens.append(token)
                     yield response_engine.token_chunk(token)
             except Exception as e:
-                yield response_engine.error_chunk(f"Model streaming failed: {str(e)}")
+                err_msg = f"Model streaming failed: {str(e)}"
+                accumulated_tokens.append(f"\n\n⚠️ {err_msg}")
+                yield response_engine.error_chunk(err_msg)
 
-            # 9. Emit final completion
-            yield response_engine.done_chunk(model=selected_model_name)
+            full_assistant_reply = "".join(accumulated_tokens).strip()
+
+            # 9. Persistent Conversation & Message Storage in Database
+            active_conv_id = conversation_id or str(uuid.uuid4())
+            conv_title = "New Chat"
+
+            try:
+                async with AsyncSessionLocal() as db_session:
+                    # Check or create conversation
+                    c_stmt = select(Conversation).where(Conversation.id == active_conv_id)
+                    c_res = await db_session.execute(c_stmt)
+                    db_conv = c_res.scalars().first()
+
+                    if not db_conv:
+                        conv_title = generate_conversation_title(raw_prompt)
+                        db_conv = Conversation(
+                            id=active_conv_id,
+                            user_id=user_id or "default_user",
+                            title=conv_title,
+                            created_at=datetime.utcnow(),
+                            updated_at=datetime.utcnow()
+                        )
+                        db_session.add(db_conv)
+                    else:
+                        conv_title = db_conv.title
+                        if conv_title == "New Chat" or conv_title == "New Conversation":
+                            conv_title = generate_conversation_title(raw_prompt)
+                            db_conv.title = conv_title
+                        db_conv.updated_at = datetime.utcnow()
+
+                    # Save user message
+                    user_msg_id = last_user_msg.id or str(uuid.uuid4())
+                    user_db_msg = Message(
+                        id=user_msg_id,
+                        conversation_id=active_conv_id,
+                        user_id=user_id or "default_user",
+                        role="user",
+                        content=raw_prompt,
+                        model=selected_model_name,
+                        created_at=datetime.utcnow()
+                    )
+                    db_session.add(user_db_msg)
+
+                    # Save any attachments attached to user message
+                    if attachments:
+                        for att in attachments:
+                            att_db = Attachment(
+                                id=att.id or str(uuid.uuid4()),
+                                conversation_id=active_conv_id,
+                                message_id=user_msg_id,
+                                user_id=user_id or "default_user",
+                                file_name=att.file_name,
+                                file_type=att.file_type,
+                                mime_type=att.mime_type,
+                                storage_path=att.storage_path or att.url or "",
+                                file_size=att.file_size or 0,
+                                created_at=datetime.utcnow()
+                            )
+                            db_session.add(att_db)
+
+                    # Save assistant message
+                    if full_assistant_reply:
+                        asst_db_msg = Message(
+                            id=str(uuid.uuid4()),
+                            conversation_id=active_conv_id,
+                            user_id=user_id or "default_user",
+                            role="assistant",
+                            content=full_assistant_reply,
+                            model=selected_model_name,
+                            created_at=datetime.utcnow()
+                        )
+                        db_session.add(asst_db_msg)
+
+                    await db_session.commit()
+            except Exception as dbe:
+                # Log non-fatal DB commit warning
+                print(f"Warning: Persistent DB storage notice: {dbe}")
+
+            # 10. Emit final completion with conversation metadata
+            yield response_engine.done_chunk(
+                model=selected_model_name,
+                metadata={
+                    "conversation_id": active_conv_id,
+                    "title": conv_title
+                }
+            )
 
 ai_orchestrator = AIOrchestrator()

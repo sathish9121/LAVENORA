@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
-import { useSearchParams } from "next/navigation";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
 import {
   Send,
   Square,
-  Trash2,
   Copy,
   Check,
   Languages,
@@ -14,26 +13,66 @@ import {
   Volume2,
   RotateCcw,
   Sparkles,
+  Plus,
+  Image as ImageIcon,
+  FileText,
+  Video as VideoIcon,
+  X,
+  Loader2,
+  Paperclip,
+  Download,
+  Trash2,
 } from "lucide-react";
 import { LavenoraLogo } from "@/components/brand/LavenoraLogo";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import {
+  fetchConversation,
+  uploadAttachmentFile,
+  AttachmentItem,
+  ChatMessageItem,
+} from "@/lib/services/conversationService";
 
-export interface ChatMessageItem {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  timestamp: string;
-  toolStatus?: string;
-  failed?: boolean;
+function formatFileSize(bytes?: number): string {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+interface StagedAttachment extends AttachmentItem {
+  uploading?: boolean;
+  error?: string;
 }
 
 export function ChatInterface() {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const convIdFromUrl = searchParams.get("c");
   const initialPrompt = searchParams.get("prompt");
 
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(convIdFromUrl);
   const [selectedProvider, setSelectedProvider] = useState<"gemini" | "openai">("gemini");
   const [selectedModel, setSelectedModel] = useState<string>("gemini-flash-lite-latest");
   const [languageMode, setLanguageMode] = useState<"auto" | "telugu" | "english">("auto");
+
+  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
+  const [input, setInput] = useState("");
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+  const [activeToolStatus, setActiveToolStatus] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Attachment state
+  const [stagedAttachments, setStagedAttachments] = useState<StagedAttachment[]>([]);
+  const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [fileInputAccept, setFileInputAccept] = useState<string>("*/*");
+  const attachmentMenuRef = useRef<HTMLDivElement>(null);
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Load preferences from localStorage
   useEffect(() => {
@@ -48,7 +87,7 @@ export function ChatInterface() {
     } catch (e) {}
   }, []);
 
-  // Save preferences when changed
+  // Save preferences
   const handleProviderModelChange = (val: string) => {
     const [p, m] = val.split(":");
     setSelectedProvider(p as "gemini" | "openai");
@@ -72,16 +111,83 @@ export function ChatInterface() {
     } catch (e) {}
   };
 
-  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
-  const [input, setInput] = useState("");
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [activeToolStatus, setActiveToolStatus] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  // Close attachment menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        attachmentMenuRef.current &&
+        !attachmentMenuRef.current.contains(event.target as Node)
+      ) {
+        setShowAttachmentMenu(false);
+      }
+    };
+    if (showAttachmentMenu) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [showAttachmentMenu]);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  // Load conversation by ID
+  const loadConversationData = useCallback(async (id: string) => {
+    try {
+      setIsLoadingConversation(true);
+      const detail = await fetchConversation(id);
+      if (detail) {
+        setActiveConversationId(detail.id);
+        setMessages(detail.messages || []);
+      }
+    } catch (e) {
+      console.error("Failed to load conversation:", e);
+    } finally {
+      setIsLoadingConversation(false);
+    }
+  }, []);
 
+  // Sync with URL query parameter `?c=`
+  useEffect(() => {
+    if (convIdFromUrl && convIdFromUrl !== activeConversationId) {
+      loadConversationData(convIdFromUrl);
+    } else if (!convIdFromUrl && activeConversationId) {
+      // Switched to new chat
+      setActiveConversationId(null);
+      setMessages([]);
+      setStagedAttachments([]);
+      setInput("");
+    }
+  }, [convIdFromUrl, activeConversationId, loadConversationData]);
+
+  // Listen to custom window events from Sidebar (+ New Chat, load chat)
+  useEffect(() => {
+    const handleNewChat = () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      setActiveConversationId(null);
+      setMessages([]);
+      setStagedAttachments([]);
+      setInput("");
+      setIsStreaming(false);
+      setActiveToolStatus(null);
+    };
+
+    const handleLoadChat = (e: CustomEvent<{ id: string }>) => {
+      if (e.detail?.id) {
+        loadConversationData(e.detail.id);
+      }
+    };
+
+    window.addEventListener("lavenora:new-chat", handleNewChat);
+    window.addEventListener("lavenora:load-chat", handleLoadChat as EventListener);
+
+    return () => {
+      window.removeEventListener("lavenora:new-chat", handleNewChat);
+      window.removeEventListener("lavenora:load-chat", handleLoadChat as EventListener);
+    };
+  }, [loadConversationData]);
+
+  // Scroll to bottom
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
     messagesEndRef.current?.scrollIntoView({ behavior });
   };
@@ -89,13 +195,6 @@ export function ChatInterface() {
   useEffect(() => {
     scrollToBottom();
   }, [messages, isStreaming, activeToolStatus]);
-
-  // Handle URL preloaded prompt
-  useEffect(() => {
-    if (initialPrompt && messages.length === 0) {
-      sendMessage(initialPrompt);
-    }
-  }, [initialPrompt]);
 
   // Auto-resize textarea
   const adjustTextareaHeight = () => {
@@ -108,6 +207,90 @@ export function ChatInterface() {
   useEffect(() => {
     adjustTextareaHeight();
   }, [input]);
+
+  // Handle URL preloaded prompt
+  useEffect(() => {
+    if (initialPrompt && messages.length === 0) {
+      sendMessage(initialPrompt);
+    }
+  }, [initialPrompt]);
+
+  // File Upload Handlers
+  const triggerFileInput = (acceptType: string) => {
+    setFileInputAccept(acceptType);
+    setShowAttachmentMenu(false);
+    setTimeout(() => {
+      fileInputRef.current?.click();
+    }, 50);
+  };
+
+  const handleFileSelection = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const tempId = `temp-${Date.now()}-${i}`;
+      let fileType: "image" | "document" | "video" = "document";
+      if (file.type.startsWith("image/")) fileType = "image";
+      else if (file.type.startsWith("video/")) fileType = "video";
+
+      const previewUrl =
+        fileType === "image" || fileType === "video"
+          ? URL.createObjectURL(file)
+          : undefined;
+
+      const staged: StagedAttachment = {
+        id: tempId,
+        file_name: file.name,
+        file_type: fileType,
+        mime_type: file.type || "application/octet-stream",
+        url: previewUrl || "",
+        previewUrl,
+        file_size: file.size,
+        uploading: true,
+      };
+
+      setStagedAttachments((prev) => [...prev, staged]);
+
+      try {
+        const uploaded = await uploadAttachmentFile(file, activeConversationId || undefined);
+        setStagedAttachments((prev) =>
+          prev.map((item) =>
+            item.id === tempId
+              ? {
+                  ...uploaded,
+                  previewUrl: item.previewUrl || uploaded.url,
+                  uploading: false,
+                }
+              : item
+          )
+        );
+      } catch (err: any) {
+        console.error("Upload failed:", err);
+        setStagedAttachments((prev) =>
+          prev.map((item) =>
+            item.id === tempId
+              ? {
+                  ...item,
+                  uploading: false,
+                  error: err.message || "Upload failed",
+                }
+              : item
+          )
+        );
+      }
+    }
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const removeStagedAttachment = (id?: string) => {
+    if (!id) return;
+    setStagedAttachments((prev) => prev.filter((a) => a.id !== id));
+  };
 
   const speakTelugu = (text: string) => {
     if (typeof window === "undefined" || !window.speechSynthesis) return;
@@ -124,19 +307,6 @@ export function ChatInterface() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const clearChat = () => {
-    if (messages.length === 0) return;
-    if (confirm("Clear conversation history?")) {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      setMessages([]);
-      setInput("");
-      setIsStreaming(false);
-      setActiveToolStatus(null);
-    }
-  };
-
   const stopGeneration = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -147,13 +317,23 @@ export function ChatInterface() {
   };
 
   const sendMessage = async (contentToSend?: string) => {
-    const text = (contentToSend || input).trim();
-    if (!text || isStreaming) return;
+    const text = (contentToSend !== undefined ? contentToSend : input).trim();
+    const currentAttachments = [...stagedAttachments];
+
+    // Must have either text or attachments
+    if ((!text && currentAttachments.length === 0) || isStreaming) return;
+
+    // Check if any attachment is still uploading
+    if (currentAttachments.some((a) => a.uploading)) {
+      alert("Please wait for files to finish uploading.");
+      return;
+    }
 
     const userMessage: ChatMessageItem = {
       id: "user-" + Date.now(),
       role: "user",
       content: text,
+      attachments: currentAttachments.length > 0 ? currentAttachments : undefined,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     };
 
@@ -168,6 +348,7 @@ export function ChatInterface() {
     const updatedMessages = [...messages, userMessage];
     setMessages([...updatedMessages, assistantMessage]);
     setInput("");
+    setStagedAttachments([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
@@ -185,7 +366,10 @@ export function ChatInterface() {
           messages: updatedMessages.map((m) => ({
             role: m.role,
             content: m.content,
+            attachments: m.attachments,
           })),
+          conversation_id: activeConversationId || undefined,
+          attachments: currentAttachments.length > 0 ? currentAttachments : undefined,
           language: languageMode,
           provider: selectedProvider,
           model: selectedModel,
@@ -222,7 +406,17 @@ export function ChatInterface() {
             try {
               const data = JSON.parse(jsonStr);
 
+              // Finished event with conversation metadata
               if (data.type === "done" || data.done) {
+                if (data.metadata?.conversation_id) {
+                  const newConvId = data.metadata.conversation_id;
+                  if (!activeConversationId) {
+                    setActiveConversationId(newConvId);
+                    window.history.replaceState(null, "", `/?c=${newConvId}`);
+                  }
+                  // Notify sidebar to refresh recent chats
+                  window.dispatchEvent(new CustomEvent("lavenora:conversations-changed"));
+                }
                 break;
               }
 
@@ -241,7 +435,7 @@ export function ChatInterface() {
               // Tool Start event
               if (data.type === "tool_start") {
                 if (data.tool === "web_search") {
-                  currentTool = `Searching live web for "${data.args?.query || ''}"...`;
+                  currentTool = `Searching live web for "${data.args?.query || ""}"...`;
                 } else if (data.tool === "web_reader") {
                   currentTool = `Reading webpage...`;
                 } else if (data.tool === "code_assistant") {
@@ -273,10 +467,10 @@ export function ChatInterface() {
 
               // Token event
               if (data.token || data.type === "token") {
-                accumulated += (data.token || "");
+                accumulated += data.token || "";
               }
 
-              // Update assistant message state
+              // Update assistant message
               setMessages((prev) =>
                 prev.map((msg) =>
                   msg.id === assistantMessageId
@@ -289,16 +483,15 @@ export function ChatInterface() {
                 )
               );
             } catch (e) {
-              // Ignore partial JSON parse chunks
+              // Ignore partial JSON chunks
             }
           }
         }
       }
     } catch (err: any) {
       if (err.name === "AbortError") {
-        // User deliberately clicked stop
+        // User clicked stop
       } else {
-        // Restore user prompt on failure so they don't lose their message
         setInput(text);
         setMessages((prev) =>
           prev.map((msg) =>
@@ -337,7 +530,17 @@ export function ChatInterface() {
 
   return (
     <div className="flex flex-col h-full bg-obsidian-void relative text-gray-100 select-text">
-      {/* Minimal Top Header Bar */}
+      {/* Hidden file input for handling multiple file types */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileSelection}
+        accept={fileInputAccept}
+        multiple
+        className="hidden"
+      />
+
+      {/* Top Header Bar */}
       <div className="h-12 border-b border-obsidian-border/80 px-4 md:px-8 flex items-center justify-between bg-obsidian-void/90 backdrop-blur-md flex-shrink-0 z-20">
         <div className="flex items-center gap-2.5">
           <span className="text-xs font-semibold text-gray-200 tracking-wider font-mono">
@@ -345,7 +548,7 @@ export function ChatInterface() {
           </span>
           <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-mono flex items-center gap-1">
             <Globe size={10} />
-            <span className="hidden sm:inline">Live Web & Tools Active</span>
+            <span className="hidden sm:inline">Multimodal & Live Web Active</span>
             <span className="sm:hidden">Live</span>
           </span>
         </div>
@@ -360,7 +563,7 @@ export function ChatInterface() {
               className="bg-transparent text-gray-200 text-xs focus:outline-none cursor-pointer"
             >
               <option value="gemini:gemini-flash-lite-latest" className="bg-obsidian-card text-white">
-                Gemini Flash-Lite (Fast & Verified)
+                Gemini Flash-Lite (Fast & Multimodal)
               </option>
               <option value="gemini:gemini-3.5-flash-lite" className="bg-obsidian-card text-white">
                 Gemini 3.5 Flash-Lite
@@ -390,24 +593,22 @@ export function ChatInterface() {
               <option value="english" className="bg-obsidian-card text-white">English</option>
             </select>
           </div>
-
-          {messages.length > 0 && (
-            <button
-              onClick={clearChat}
-              title="Clear Conversation"
-              className="p-1.5 rounded-lg text-gray-400 hover:text-rose-400 hover:bg-obsidian-hover transition-colors"
-            >
-              <Trash2 size={15} />
-            </button>
-          )}
         </div>
       </div>
 
       {/* Main Conversation Area */}
       <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
         <div className="max-w-3xl mx-auto flex flex-col justify-end min-h-full">
+          {/* Loading Conversation Indicator */}
+          {isLoadingConversation && (
+            <div className="flex items-center justify-center py-20 text-xs text-gray-400 font-mono gap-2">
+              <Loader2 size={16} className="animate-spin text-gold" />
+              <span>Loading conversation...</span>
+            </div>
+          )}
+
           {/* Empty Conversation Welcome State */}
-          {messages.length === 0 && (
+          {!isLoadingConversation && messages.length === 0 && (
             <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-12 px-4">
               <div className="mb-4">
                 <LavenoraLogo size={56} showText={false} />
@@ -416,7 +617,7 @@ export function ChatInterface() {
                 How can I help you today?
               </h1>
               <p className="text-xs text-gray-400 mt-1.5 max-w-md leading-relaxed font-sans">
-                Ask anything in English or Telugu. Code, explanations, live facts, and conversation.
+                Ask anything in English or Telugu. Analyze images, documents, and videos with multimodal intelligence.
               </p>
 
               {/* Minimal Suggestion Chips */}
@@ -425,7 +626,7 @@ export function ChatInterface() {
                   <button
                     key={idx}
                     onClick={() => sendMessage(chip.prompt)}
-                    className="p-3 text-left rounded-xl border border-obsidian-border bg-obsidian-card/50 hover:bg-obsidian-card hover:border-gold/30 text-xs text-gray-300 hover:text-white transition-all"
+                    className="p-3 text-left rounded-xl border border-obsidian-border bg-obsidian-card/50 hover:bg-obsidian-card hover:border-gold/30 text-xs text-gray-300 hover:text-white transition-all cursor-pointer"
                   >
                     {chip.label}
                   </button>
@@ -434,8 +635,8 @@ export function ChatInterface() {
             </div>
           )}
 
-          {/* Message List: Zero Bubbles, Zero Containers, Pure Text Layout */}
-          {messages.length > 0 && (
+          {/* Message List: Strictly Zero Bubbles, Zero Containers, Pure Text Layout */}
+          {!isLoadingConversation && messages.length > 0 && (
             <div className="space-y-8 pb-4">
               {messages.map((message) => {
                 const isUser = message.role === "user";
@@ -444,10 +645,79 @@ export function ChatInterface() {
                   return (
                     <div key={message.id} className="flex justify-end w-full group">
                       <div className="max-w-2xl text-right">
-                        {/* Plain Text User Message: No background, no border, no shadow, no bubble */}
-                        <div className="text-[15px] text-gray-100 font-normal leading-relaxed whitespace-pre-wrap select-text">
-                          {message.content}
-                        </div>
+                        {/* Multimodal Attachments in User Message */}
+                        {message.attachments && message.attachments.length > 0 && (
+                          <div className="flex flex-wrap justify-end gap-2.5 mb-2.5">
+                            {message.attachments.map((att, attIdx) => {
+                              if (att.file_type === "image") {
+                                return (
+                                  <div
+                                    key={attIdx}
+                                    className="relative rounded-xl overflow-hidden border border-obsidian-border bg-obsidian-card max-w-xs shadow-md"
+                                  >
+                                    <img
+                                      src={att.previewUrl || att.url}
+                                      alt={att.file_name}
+                                      className="max-h-56 w-auto object-cover rounded-xl"
+                                    />
+                                    <div className="absolute bottom-0 inset-x-0 bg-black/60 backdrop-blur-sm p-1.5 text-[10px] text-gray-200 truncate text-left">
+                                      {att.file_name}
+                                    </div>
+                                  </div>
+                                );
+                              }
+
+                              if (att.file_type === "video") {
+                                return (
+                                  <div
+                                    key={attIdx}
+                                    className="rounded-xl overflow-hidden border border-obsidian-border bg-black max-w-sm shadow-md"
+                                  >
+                                    <video
+                                      src={att.previewUrl || att.url}
+                                      controls
+                                      className="max-h-56 w-full rounded-xl"
+                                    />
+                                    <div className="p-1.5 text-[10px] text-gray-400 truncate text-left font-mono">
+                                      🎥 {att.file_name}
+                                    </div>
+                                  </div>
+                                );
+                              }
+
+                              // Document Attachment
+                              return (
+                                <a
+                                  key={attIdx}
+                                  href={att.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-obsidian-card border border-obsidian-border hover:border-gold/40 text-left transition-colors max-w-xs"
+                                >
+                                  <div className="w-8 h-8 rounded-lg bg-gold/10 border border-gold/30 flex items-center justify-center text-gold flex-shrink-0">
+                                    <FileText size={16} />
+                                  </div>
+                                  <div className="flex flex-col overflow-hidden">
+                                    <span className="text-xs text-gray-200 truncate font-medium">
+                                      {att.file_name}
+                                    </span>
+                                    <span className="text-[10px] text-gray-500 font-mono">
+                                      {formatFileSize(att.file_size)} • {att.mime_type.split("/")[1]?.toUpperCase() || "FILE"}
+                                    </span>
+                                  </div>
+                                </a>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Plain Text User Message: Strictly NO background, NO border, NO bubble */}
+                        {message.content && (
+                          <div className="text-[15px] text-gray-100 font-normal leading-relaxed whitespace-pre-wrap select-text">
+                            {message.content}
+                          </div>
+                        )}
+
                         <div className="text-[10px] text-gray-500 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
                           {message.timestamp}
                         </div>
@@ -456,7 +726,7 @@ export function ChatInterface() {
                   );
                 }
 
-                // AI Message: Plain Text, Left Aligned, Zero Bubbles, Zero Cards
+                // AI Message: Plain Text, Left Aligned, Strictly Zero Bubbles, Zero Cards
                 return (
                   <div key={message.id} className="flex justify-start w-full group">
                     <div className="max-w-2xl text-left w-full">
@@ -543,6 +813,55 @@ export function ChatInterface() {
       {/* Fixed Bottom Input Area */}
       <div className="p-4 border-t border-obsidian-border/60 bg-obsidian-void/95 backdrop-blur-md flex-shrink-0">
         <div className="max-w-3xl mx-auto">
+          {/* Staged Attachments Preview Bar */}
+          {stagedAttachments.length > 0 && (
+            <div className="flex items-center gap-2 mb-2.5 overflow-x-auto py-1 custom-scrollbar">
+              {stagedAttachments.map((att) => (
+                <div
+                  key={att.id}
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-obsidian-card border border-obsidian-border text-xs text-gray-200 relative group flex-shrink-0"
+                >
+                  {att.file_type === "image" && att.previewUrl ? (
+                    <img
+                      src={att.previewUrl}
+                      alt={att.file_name}
+                      className="w-6 h-6 rounded object-cover border border-obsidian-border"
+                    />
+                  ) : att.file_type === "video" ? (
+                    <VideoIcon size={14} className="text-gold" />
+                  ) : (
+                    <FileText size={14} className="text-gold" />
+                  )}
+
+                  <div className="flex flex-col max-w-[130px]">
+                    <span className="truncate text-xs font-medium">{att.file_name}</span>
+                    <span className="text-[10px] text-gray-400 font-mono">
+                      {formatFileSize(att.file_size)}
+                    </span>
+                  </div>
+
+                  {att.uploading ? (
+                    <Loader2 size={13} className="animate-spin text-gold" />
+                  ) : att.error ? (
+                    <span className="text-rose-400 text-[10px]" title={att.error}>
+                      Failed
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => removeStagedAttachment(att.id)}
+                      className="p-1 rounded-full text-gray-400 hover:text-rose-400 hover:bg-obsidian-hover transition-colors"
+                      title="Remove file"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Input Form with Plus (+) Button */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -550,6 +869,59 @@ export function ChatInterface() {
             }}
             className="relative flex items-end gap-2 bg-obsidian-card border border-obsidian-border focus-within:border-gold/40 rounded-2xl p-2 transition-colors shadow-lg shadow-black/20"
           >
+            {/* Plus (+) Attachment Button & Popup Menu */}
+            <div className="relative" ref={attachmentMenuRef}>
+              <button
+                type="button"
+                onClick={() => setShowAttachmentMenu(!showAttachmentMenu)}
+                className={`p-2 rounded-xl transition-all flex items-center justify-center flex-shrink-0 ${
+                  showAttachmentMenu
+                    ? "bg-gold text-obsidian-void"
+                    : "text-gray-400 hover:text-white hover:bg-obsidian-hover"
+                }`}
+                title="Attach images, documents, or videos"
+              >
+                <Plus size={18} strokeWidth={2.2} />
+              </button>
+
+              {/* Floating Attachment Menu */}
+              {showAttachmentMenu && (
+                <div className="absolute bottom-12 left-0 w-52 bg-obsidian-card border border-obsidian-border rounded-xl shadow-xl shadow-black/40 py-1.5 z-50 flex flex-col gap-0.5 backdrop-blur-md">
+                  <button
+                    type="button"
+                    onClick={() => triggerFileInput("image/jpeg,image/png,image/webp")}
+                    className="flex items-center gap-2.5 px-3 py-2 text-xs text-gray-200 hover:text-white hover:bg-obsidian-hover transition-colors text-left"
+                  >
+                    <ImageIcon size={15} className="text-gold" />
+                    <span>Upload Images (JPG, PNG)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerFileInput(
+                        ".pdf,.txt,.doc,.docx,.csv,.xlsx,application/pdf,text/plain,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      )
+                    }
+                    className="flex items-center gap-2.5 px-3 py-2 text-xs text-gray-200 hover:text-white hover:bg-obsidian-hover transition-colors text-left"
+                  >
+                    <FileText size={15} className="text-blue-400" />
+                    <span>Upload Files (PDF, DOCX)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => triggerFileInput("video/mp4,video/quicktime,video/webm")}
+                    className="flex items-center gap-2.5 px-3 py-2 text-xs text-gray-200 hover:text-white hover:bg-obsidian-hover transition-colors text-left"
+                  >
+                    <VideoIcon size={15} className="text-emerald-400" />
+                    <span>Upload Videos (MP4, MOV)</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Auto-resizing Textarea */}
             <textarea
               ref={textareaRef}
               rows={1}
@@ -563,12 +935,13 @@ export function ChatInterface() {
               }}
               placeholder={
                 languageMode === "telugu"
-                  ? "ఏదైనా అడగండి... (Enter నొక్కి పంపండి)"
-                  : "Message LAVENORA... (Press Enter to send, Shift+Enter for new line)"
+                  ? "ఏదైనా అడగండి లేదా ఫైల్స్ అప్‌లోడ్ చేయండి... (Enter నొక్కి పంపండి)"
+                  : "Message LAVENORA or attach files... (Shift+Enter for new line)"
               }
-              className="flex-1 bg-transparent border-none text-white text-[14px] placeholder-gray-500 focus:outline-none resize-none px-2.5 py-1.5 leading-relaxed max-h-44 overflow-y-auto"
+              className="flex-1 bg-transparent border-none text-white text-[14px] placeholder-gray-500 focus:outline-none resize-none px-2 py-1.5 leading-relaxed max-h-44 overflow-y-auto"
             />
 
+            {/* Send or Stop Button */}
             {isStreaming ? (
               <button
                 type="button"
@@ -581,9 +954,9 @@ export function ChatInterface() {
             ) : (
               <button
                 type="submit"
-                disabled={!input.trim()}
+                disabled={!input.trim() && stagedAttachments.length === 0}
                 className={`p-2.5 rounded-xl flex items-center justify-center flex-shrink-0 transition-all ${
-                  input.trim()
+                  input.trim() || stagedAttachments.length > 0
                     ? "bg-gold text-obsidian-void hover:brightness-110 active:scale-95 shadow-sm shadow-gold/20 cursor-pointer"
                     : "bg-white/5 text-gray-500 cursor-not-allowed"
                 }`}
@@ -595,7 +968,7 @@ export function ChatInterface() {
           </form>
 
           <div className="text-[10px] text-gray-500 text-center mt-2 font-sans">
-            LAVENORA is powered by orchestrated intelligence. Verified Google Gemini & OpenAI models.
+            LAVENORA Orchestrated AI • Vision & Document Processing • Persistent History
           </div>
         </div>
       </div>
