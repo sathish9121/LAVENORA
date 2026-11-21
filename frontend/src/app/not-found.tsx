@@ -1,8 +1,6 @@
-"use client";
-
 import Link from "next/link";
 import { LavenoraLogo } from "@/components/brand/LavenoraLogo";
-import { ArrowLeft, Home } from "lucide-react";
+import { Home } from "lucide-react";
 
 export default function NotFound() {
   return (

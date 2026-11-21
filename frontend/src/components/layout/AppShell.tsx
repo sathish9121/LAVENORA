@@ -8,15 +8,16 @@ import { useAuth } from "@/contexts/AuthContext";
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const pathname = usePathname();
+  const currentPath = pathname || "";
   const { loading } = useAuth();
 
   const isAuthRoute =
-    pathname.startsWith("/login") ||
-    pathname.startsWith("/signup") ||
-    pathname.startsWith("/welcome") ||
-    pathname.startsWith("/forgot-password") ||
-    pathname.startsWith("/reset-password") ||
-    pathname.startsWith("/auth/callback");
+    currentPath.startsWith("/login") ||
+    currentPath.startsWith("/signup") ||
+    currentPath.startsWith("/welcome") ||
+    currentPath.startsWith("/forgot-password") ||
+    currentPath.startsWith("/reset-password") ||
+    currentPath.startsWith("/auth/callback");
 
   if (isAuthRoute) {
     return <main className="min-h-screen bg-obsidian-void text-white">{children}</main>;
