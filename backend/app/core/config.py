@@ -41,4 +41,11 @@ class Settings(BaseSettings):
         env_file = str(ENV_PATH) if ENV_PATH.exists() else ".env"
         extra = "ignore"
 
+    def __init__(self, **values):
+        super().__init__(**values)
+        if self.DATABASE_URL.startswith("sqlite+aiosqlite:///./"):
+            rel_part = self.DATABASE_URL[len("sqlite+aiosqlite:///./"):]
+            resolved = (BACKEND_DIR / rel_part).as_posix()
+            self.DATABASE_URL = f"sqlite+aiosqlite:///{resolved}"
+
 settings = Settings()

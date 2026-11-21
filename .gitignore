@@ -81,6 +81,8 @@ storage/temp/*
 storage/uploads/*
 storage/generated/*
 storage/renders/*
+backend/storage/*
+!backend/storage/.gitkeep
 !storage/**/.gitkeep
 
 *.sqlite

@@ -132,18 +132,35 @@ CREATE INDEX IF NOT EXISTS idx_attachments_message
 CREATE TABLE IF NOT EXISTS public.user_memories (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
-    key VARCHAR(128) NOT NULL,
-    value TEXT NOT NULL,
-    category VARCHAR(64) DEFAULT 'fact' NOT NULL,
+    memory_content TEXT NOT NULL,
+    memory_category VARCHAR(64) DEFAULT 'preference' NOT NULL, -- 'preference', 'project', 'technology', 'goal', 'style', 'persona', 'fact'
+    importance REAL DEFAULT 0.7 NOT NULL,
+    key VARCHAR(128),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
 ALTER TABLE public.user_memories ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Users can manage their own memories"
-    ON public.user_memories FOR ALL
+CREATE POLICY "Users can view their own memories"
+    ON public.user_memories FOR SELECT
     USING (auth.uid() = user_id OR user_id IS NULL);
+
+CREATE POLICY "Users can insert their own memories"
+    ON public.user_memories FOR INSERT
+    WITH CHECK (auth.uid() = user_id OR user_id IS NULL);
+
+CREATE POLICY "Users can update their own memories"
+    ON public.user_memories FOR UPDATE
+    USING (auth.uid() = user_id OR user_id IS NULL)
+    WITH CHECK (auth.uid() = user_id OR user_id IS NULL);
+
+CREATE POLICY "Users can delete their own memories"
+    ON public.user_memories FOR DELETE
+    USING (auth.uid() = user_id OR user_id IS NULL);
+
+CREATE INDEX IF NOT EXISTS idx_user_memories_user_category 
+    ON public.user_memories (user_id, memory_category);
 
 CREATE INDEX IF NOT EXISTS idx_user_memories_user_key 
     ON public.user_memories (user_id, key);

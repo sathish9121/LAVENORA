@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, Text, DateTime, ForeignKey, Index, BigInteger
+from sqlalchemy import Column, String, Text, DateTime, ForeignKey, Index, BigInteger, Float
 from sqlalchemy.orm import relationship
 from app.db.session import Base
 
@@ -68,20 +68,40 @@ class Attachment(Base):
 
 class UserMemory(Base):
     """
-    Stores long-term user memories, facts, preferences, and project anchors.
+    Stores long-term user memories, facts, preferences, learning goals, and project context.
+    Maps directly to Supabase `user_memories` table.
     """
     __tablename__ = "user_memories"
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
     user_id = Column(String(128), nullable=False, index=True)
-    key = Column(String(128), nullable=False, index=True)
-    value = Column(Text, nullable=False)
-    category = Column(String(64), nullable=False, default="fact")  # fact, preference, project, persona
+    memory_content = Column(Text, nullable=False)
+    memory_category = Column(String(64), nullable=False, default="preference")  # preference, project, technology, goal, style, persona, fact
+    importance = Column(Float, default=0.7)
+    key = Column(String(128), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
+    # Aliases for backwards compatibility with earlier code referencing value/category
+    @property
+    def value(self) -> str:
+        return self.memory_content
+
+    @value.setter
+    def value(self, val: str):
+        self.memory_content = val
+
+    @property
+    def category(self) -> str:
+        return self.memory_category
+
+    @category.setter
+    def category(self, cat: str):
+        self.memory_category = cat
+
     __table_args__ = (
-        Index("idx_user_memory_user_key", "user_id", "key"),
+        Index("idx_user_memories_user_cat", "user_id", "memory_category"),
+        Index("idx_user_memories_user_key", "user_id", "key"),
     )
 
 class TaskPlanRecord(Base):

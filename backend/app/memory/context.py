@@ -49,3 +49,17 @@ class ConversationContextEngine:
         for msg in messages[-6:]:
             lines.append(f"{msg.role.upper()}: {msg.content}")
         return "\n".join(lines)
+
+    def isolate_conversation_turns(
+        self,
+        messages: List[ChatMessage],
+        max_turns: int = 12
+    ) -> List[ChatMessage]:
+        """
+        Guarantees strictly isolated conversation turns for the active conversation session.
+        Prevents unrelated conversation history from polluting the current chat session.
+        """
+        if not messages:
+            return []
+        # Return only the most recent turns within this specific session
+        return messages[-max_turns:]

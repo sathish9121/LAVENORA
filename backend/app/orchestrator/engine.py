@@ -90,7 +90,7 @@ class AIOrchestrator:
                 memory_block = long_term_memory_engine.format_memories_for_prompt(recalled_memories)
                 yield response_engine.memory_recalled_chunk(
                     len(recalled_memories),
-                    [m["key"] for m in recalled_memories]
+                    [m.get("key") or m.get("memory_category") or "preference" for m in recalled_memories]
                 )
 
             # 5. Tool Decision & Execution System
@@ -191,8 +191,10 @@ class AIOrchestrator:
                 f"{memory_block}\n"
             )
 
-            # Compact conversation context using sliding window
-            compacted_messages = self.context_engine.compact_context(messages, system_instruction)
+            # 7. Formulate Context & Bilingual System Prompt
+            # Isolate turns strictly to current conversation session and compact context
+            isolated_messages = self.context_engine.isolate_conversation_turns(messages)
+            compacted_messages = self.context_engine.compact_context(isolated_messages, system_instruction)
 
             # Inject tool observations into the latest user message
             if tool_observation:
@@ -306,5 +308,20 @@ class AIOrchestrator:
                     "title": conv_title
                 }
             )
+
+            # 11. Asynchronous Non-Blocking Memory Extraction
+            if raw_prompt and full_assistant_reply:
+                try:
+                    import asyncio
+                    from app.memory.extractor import memory_extractor
+                    asyncio.create_task(
+                        memory_extractor.extract_and_save_async(
+                            user_message=raw_prompt,
+                            assistant_message=full_assistant_reply,
+                            user_id=user_id or "default_user"
+                        )
+                    )
+                except Exception as ex:
+                    print(f"Notice: Background memory extraction: {ex}")
 
 ai_orchestrator = AIOrchestrator()

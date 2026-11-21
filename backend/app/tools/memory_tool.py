@@ -6,8 +6,8 @@ from app.memory.long_term import long_term_memory_engine
 class MemoryTool(BaseTool):
     name = "memory_manager"
     description = (
-        "Stores or recalls personal user facts, creative preferences, and project context. "
-        "Allows the AI to remember information across sessions or recall specific details."
+        "Stores, recalls, or removes personal user facts, learning goals, ongoing projects, "
+        "and preferences. Allows the AI to remember or forget information across conversations."
     )
     permission_level = PermissionLevel.WRITE
     timeout_seconds = 8.0
@@ -16,12 +16,17 @@ class MemoryTool(BaseTool):
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["remember", "recall", "list"],
-                "description": "Operation to perform: 'remember' to save, 'recall' to search, 'list' for all."
+                "enum": ["remember", "recall", "forget", "list"],
+                "description": "Operation: 'remember' to save, 'recall' to search, 'forget' to remove, 'list' for all."
             },
-            "key": {"type": "string", "description": "Memory identifier or keyword e.g. 'favorite_genre', 'creator_name'."},
-            "value": {"type": "string", "description": "The fact or preference to remember."},
-            "category": {"type": "string", "enum": ["fact", "preference", "project", "persona"], "description": "Memory category."}
+            "content": {"type": "string", "description": "The fact, preference, or project to remember or forget."},
+            "key": {"type": "string", "description": "Short memory identifier or topic."},
+            "category": {
+                "type": "string",
+                "enum": ["preference", "project", "technology", "goal", "style", "persona", "fact"],
+                "description": "Memory category."
+            },
+            "importance": {"type": "number", "description": "Importance weight from 0.1 to 1.0"}
         },
         "required": ["action"]
     }
@@ -29,6 +34,7 @@ class MemoryTool(BaseTool):
         "type": "object",
         "properties": {
             "status": {"type": "string"},
+            "message": {"type": "string"},
             "result": {"type": "object"}
         }
     }
@@ -37,35 +43,78 @@ class MemoryTool(BaseTool):
         user_id = (context.get("user_id") if context else None) or "default_user"
         action = arguments.get("action", "recall")
 
+        # 1. Remember / Save Memory
         if action == "remember":
+            content = (arguments.get("content") or arguments.get("value") or "").strip()
             key = arguments.get("key", "").strip()
-            value = arguments.get("value", "").strip()
-            category = arguments.get("category", "fact")
-            if not key or not value:
-                return {"error": "Both 'key' and 'value' are required to save a memory."}
+            category = arguments.get("category", "preference")
+            importance = float(arguments.get("importance") or 0.8)
 
-            saved = await long_term_memory_engine.save_memory(user_id, key, value, category)
+            if not content:
+                return {
+                    "status": "error",
+                    "message": "Memory content is required to remember information."
+                }
+
+            saved = await long_term_memory_engine.save_memory(
+                user_id=user_id,
+                memory_content=content,
+                memory_category=category,
+                importance=importance,
+                key=key or None
+            )
             return {
                 "status": "success",
-                "message": f"Successfully stored memory: '{key}'",
+                "action": "remember",
+                "message": f"Successfully saved to your personal memory: '{content}'",
                 "memory": saved
             }
 
+        # 2. Forget / Delete Memory
+        elif action == "forget":
+            topic = (arguments.get("content") or arguments.get("key") or arguments.get("value") or "").strip()
+            if not topic:
+                return {
+                    "status": "error",
+                    "message": "Specify what memory or topic to forget."
+                }
+
+            deleted_items = await long_term_memory_engine.forget_memories_by_topic(user_id, topic)
+            if deleted_items:
+                return {
+                    "status": "success",
+                    "action": "forget",
+                    "message": f"Removed from your personal memory: '{deleted_items[0]}'",
+                    "deleted_count": len(deleted_items),
+                    "deleted_items": deleted_items
+                }
+            else:
+                return {
+                    "status": "not_found",
+                    "action": "forget",
+                    "message": f"No stored memory found matching '{topic}'.",
+                    "deleted_count": 0
+                }
+
+        # 3. Recall / Search Relevant Memories
         elif action == "recall":
-            query = arguments.get("key") or arguments.get("value") or ""
+            query = arguments.get("content") or arguments.get("key") or arguments.get("value") or ""
             recalled = await long_term_memory_engine.search_relevant_memories(user_id, query)
             return {
                 "status": "success",
+                "action": "recall",
                 "recalled_count": len(recalled),
                 "memories": recalled
             }
 
+        # 4. List All Memories
         elif action == "list":
             all_mems = await long_term_memory_engine.get_all_memories(user_id)
             return {
                 "status": "success",
+                "action": "list",
                 "total_memories": len(all_mems),
                 "memories": all_mems
             }
 
-        return {"error": f"Unknown memory action: {action}"}
+        return {"status": "error", "message": f"Unknown memory action: {action}"}

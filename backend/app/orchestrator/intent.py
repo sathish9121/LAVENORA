@@ -74,42 +74,75 @@ def classify_intent(prompt: str, history: Optional[List[ChatMessage]] = None) ->
             reasoning=f"Detected external URL ({url_match.group(0)}). Invoking webpage reader."
         )
 
-    # 3. Check for Explicit Personal Memory Operations
+    # 3. Check for Explicit Personal Memory Operations (Remember, Forget, Recall)
+    forget_triggers = [
+        "forget that", "forget my", "forget this", "delete memory", "remove memory",
+        "forget about", "మర్చిపో", "తీసివేయి"
+    ]
+    if any(ft in p_lower for ft in forget_triggers):
+        target_topic = prompt
+        for ft in forget_triggers:
+            if ft in p_lower:
+                idx = p_lower.find(ft)
+                target_topic = prompt[idx + len(ft):].strip().strip(":.-")
+                break
+        if not target_topic:
+            target_topic = "recent context"
+
+        return TaskIntent(
+            intent_type="memory_op",
+            task_type="memory_deletion",
+            complexity="low",
+            requires_tool=True,
+            recommended_tool="memory_manager",
+            tool_arguments={"action": "forget", "content": target_topic},
+            is_complex_plan=False,
+            confidence=0.98,
+            detected_language=lang,
+            reasoning=f"User instructed to forget topic '{target_topic}' from personal memory."
+        )
+
     memory_triggers = [
-        "remember that", "remember my", "save to memory", "my name is", "my alias is",
-        "my favorite", "గుర్తుంచుకో", "నా పేరు", "నా ప్రాజెక్ట్", "గుర్తుపెట్టుకో",
-        "what is my name", "what do you remember about me"
+        "remember that", "remember this", "remember my", "save to memory", "my name is", "my alias is",
+        "my favorite", "i prefer", "గుర్తుంచుకో", "నా పేరు", "నా ప్రాజెక్ట్", "గుర్తుపెట్టుకో",
+        "what is my name", "what do you remember about me", "do you remember my"
     ]
     if any(mt in p_lower for mt in memory_triggers):
-        if "what is my name" in p_lower or "what do you remember" in p_lower or "నా గురించి నీకు ఏమి తెలుసు" in prompt:
+        if "what is my name" in p_lower or "what do you remember" in p_lower or "do you remember" in p_lower or "నా గురించి నీకు ఏమి తెలుసు" in prompt:
             return TaskIntent(
                 intent_type="memory_op",
                 task_type="memory_retrieval",
                 complexity="low",
                 requires_tool=True,
                 recommended_tool="memory_manager",
-                tool_arguments={"action": "recall", "key": "creator_name"},
+                tool_arguments={"action": "recall", "content": prompt},
                 is_complex_plan=False,
                 confidence=0.95,
                 detected_language=lang,
                 reasoning="User querying personal profile / long-term memory."
             )
 
-        key = "user_preference"
-        val = prompt
+        # Explicit remember
+        clean_content = prompt
         category = "preference"
+        key = "user_preference"
+
+        for prefix in ["remember that", "remember this", "remember:", "remember", "save to memory:"]:
+            if prefix in p_lower:
+                idx = p_lower.find(prefix)
+                clean_content = prompt[idx + len(prefix):].strip().strip(":.-")
+                break
+
         if "my name is" in p_lower:
             key = "creator_name"
-            val = p.split("my name is", 1)[1].strip().strip(".")
-        elif "నా పేరు" in prompt:
-            key = "creator_name"
-            val = prompt.split("నా పేరు", 1)[1].strip().strip(".")
-        elif "style is" in p_lower:
-            key = "visual_style"
-            val = p.split("style is", 1)[1].strip().strip(".")
-        elif "alias is" in p_lower:
-            key = "creator_alias"
-            val = p.split("alias is", 1)[1].strip().strip(".")
+            clean_content = f"User's name is {p.split('my name is', 1)[1].strip().strip('.')}"
+            category = "persona"
+        elif "project is" in p_lower or "building a" in p_lower or "developing" in p_lower:
+            key = "ongoing_project"
+            category = "project"
+        elif "prefer" in p_lower or "language is" in p_lower:
+            key = "preferred_style"
+            category = "preference"
 
         return TaskIntent(
             intent_type="memory_op",
@@ -117,11 +150,17 @@ def classify_intent(prompt: str, history: Optional[List[ChatMessage]] = None) ->
             complexity="low",
             requires_tool=True,
             recommended_tool="memory_manager",
-            tool_arguments={"action": "remember", "key": key, "value": val, "category": category},
+            tool_arguments={
+                "action": "remember",
+                "content": clean_content or prompt,
+                "category": category,
+                "key": key,
+                "importance": 0.95
+            },
             is_complex_plan=False,
-            confidence=0.96,
+            confidence=0.97,
             detected_language=lang,
-            reasoning=f"User instructed to remember key '{key}' in long-term memory."
+            reasoning=f"User instructed to remember '{clean_content}' in personal memory."
         )
 
     # 4. Check for File / Structured Data Analysis

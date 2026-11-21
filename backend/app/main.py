@@ -8,6 +8,7 @@ from app.api.v1.chat import router as chat_router
 from app.api.v1.user import router as user_router
 from app.api.v1.orchestrator import router as orchestrator_router
 from app.api.v1.memory import router as memory_router
+from app.api.v1.memories import router as memories_router
 from app.api.v1.tools import router as tools_router
 from app.api.v1.tasks import router as tasks_router
 from app.api.v1.conversations import router as conversations_router
@@ -44,6 +45,7 @@ app.include_router(health_router, prefix="/api/v1")
 app.include_router(orchestrator_router, prefix="/api/v1")
 app.include_router(chat_router, prefix="/api/v1")
 app.include_router(memory_router, prefix="/api/v1")
+app.include_router(memories_router, prefix="/api/v1")
 app.include_router(tools_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
 app.include_router(conversations_router, prefix="/api/v1")
