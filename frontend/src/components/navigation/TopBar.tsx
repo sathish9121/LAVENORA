@@ -11,27 +11,31 @@ export const TopBar: React.FC = () => {
   const [providerInfo, setProviderInfo] = useState<string>("Simulation Engine");
 
   useEffect(() => {
+    let isMounted = true;
     async function checkHealth() {
       try {
-        const res = await fetch("http://127.0.0.1:8000/api/v1/health");
-        if (res.ok) {
+        const res = await fetch("/api/v1/health");
+        if (res.ok && isMounted) {
           const data = await res.json();
-          setBackendStatus("online");
+          setBackendStatus(data.status === "online" ? "online" : "offline");
           if (data.providers?.gemini) {
             setProviderInfo("Gemini 2.0 Flash");
           } else {
             setProviderInfo("Local Simulation Mode");
           }
-        } else {
+        } else if (isMounted) {
           setBackendStatus("offline");
         }
       } catch (e) {
-        setBackendStatus("offline");
+        if (isMounted) setBackendStatus("offline");
       }
     }
     checkHealth();
-    const interval = setInterval(checkHealth, 10000);
-    return () => clearInterval(interval);
+    const interval = setInterval(checkHealth, 30000);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
   }, []);
 
   const userEmail = user?.email;

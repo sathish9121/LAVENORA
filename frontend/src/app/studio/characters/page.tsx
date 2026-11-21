@@ -69,14 +69,10 @@ function CharacterStudioContent() {
   const handleGenerate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPrompt.trim()) return;
-    setIsGenerating(true);
-    setTimeout(() => {
-      const generated = createProjectFromPrompt(newPrompt, "character");
-      setProject(generated);
-      setSelectedCharIdx(0);
-      setIsGenerating(false);
-      setNewPrompt("");
-    }, 600);
+    const generated = createProjectFromPrompt(newPrompt, "character");
+    setProject(generated);
+    setSelectedCharIdx(0);
+    setNewPrompt("");
   };
 
   if (!project || !project.characters || project.characters.length === 0) {

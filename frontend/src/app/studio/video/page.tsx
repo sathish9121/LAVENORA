@@ -134,15 +134,11 @@ function VideoStudioContent() {
   const handleGenerateNew = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPrompt.trim()) return;
-    setIsGenerating(true);
-    setTimeout(() => {
-      const updated = createProjectFromPrompt(newPrompt, "video");
-      setProject(updated);
-      setCurrentSceneIdx(0);
-      setPlaybackSeconds(0);
-      setIsGenerating(false);
-      setNewPrompt("");
-    }, 600);
+    const updated = createProjectFromPrompt(newPrompt, "video");
+    setProject(updated);
+    setCurrentSceneIdx(0);
+    setPlaybackSeconds(0);
+    setNewPrompt("");
   };
 
   const startRenderingPipeline = () => {

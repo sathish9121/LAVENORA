@@ -28,6 +28,9 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 import {
   fetchConversation,
   uploadAttachmentFile,
+  getCachedConversation,
+  setCachedConversation,
+  addOptimisticConversation,
   AttachmentItem,
   ChatMessageItem,
 } from "@/lib/services/conversationService";
@@ -129,8 +132,19 @@ export function ChatInterface() {
     };
   }, [showAttachmentMenu]);
 
-  // Load conversation by ID
+  // Load conversation by ID - instant from cache when available
   const loadConversationData = useCallback(async (id: string) => {
+    // 1. Instant cache check (0ms)
+    const cached = getCachedConversation(id);
+    if (cached) {
+      setActiveConversationId(cached.id);
+      setMessages(cached.messages || []);
+      setIsLoadingConversation(false);
+      // Fetch fresh in background silently
+      fetchConversation(id);
+      return;
+    }
+
     try {
       setIsLoadingConversation(true);
       const detail = await fetchConversation(id);
@@ -158,7 +172,7 @@ export function ChatInterface() {
     }
   }, [convIdFromUrl, activeConversationId, loadConversationData]);
 
-  // Listen to custom window events from Sidebar (+ New Chat, load chat)
+  // Listen to custom window events from Sidebar (+ New Chat, load chat, revalidate)
   useEffect(() => {
     const handleNewChat = () => {
       if (abortControllerRef.current) {
@@ -178,14 +192,22 @@ export function ChatInterface() {
       }
     };
 
+    const handleRevalidated = (e: CustomEvent<any>) => {
+      if (e.detail?.id && e.detail.id === activeConversationId) {
+        setMessages(e.detail.messages || []);
+      }
+    };
+
     window.addEventListener("lavenora:new-chat", handleNewChat);
     window.addEventListener("lavenora:load-chat", handleLoadChat as EventListener);
+    window.addEventListener("lavenora:conversation-revalidated", handleRevalidated as EventListener);
 
     return () => {
       window.removeEventListener("lavenora:new-chat", handleNewChat);
       window.removeEventListener("lavenora:load-chat", handleLoadChat as EventListener);
+      window.removeEventListener("lavenora:conversation-revalidated", handleRevalidated as EventListener);
     };
-  }, [loadConversationData]);
+  }, [activeConversationId, loadConversationData]);
 
   // Scroll to bottom
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
@@ -215,13 +237,14 @@ export function ChatInterface() {
     }
   }, [initialPrompt]);
 
-  // File Upload Handlers
+  // File Upload Handlers - immediate trigger without artificial delay
   const triggerFileInput = (acceptType: string) => {
     setFileInputAccept(acceptType);
     setShowAttachmentMenu(false);
-    setTimeout(() => {
-      fileInputRef.current?.click();
-    }, 50);
+    if (fileInputRef.current) {
+      fileInputRef.current.accept = acceptType;
+      fileInputRef.current.click();
+    }
   };
 
   const handleFileSelection = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -355,6 +378,18 @@ export function ChatInterface() {
     setIsStreaming(true);
     setActiveToolStatus(null);
 
+    // Optimistically update sidebar & in-memory cache
+    if (!activeConversationId) {
+      const previewTitle = text.slice(0, 28).trim() || "New Chat";
+      addOptimisticConversation({
+        id: "pending-" + Date.now(),
+        title: previewTitle,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      window.dispatchEvent(new CustomEvent("lavenora:conversations-changed"));
+    }
+
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
@@ -410,10 +445,28 @@ export function ChatInterface() {
               if (data.type === "done" || data.done) {
                 if (data.metadata?.conversation_id) {
                   const newConvId = data.metadata.conversation_id;
+                  const newTitle = data.metadata.title || "New Chat";
                   if (!activeConversationId) {
                     setActiveConversationId(newConvId);
                     window.history.replaceState(null, "", `/?c=${newConvId}`);
                   }
+                  // Cache full conversation immediately for instant future retrieval
+                  setCachedConversation({
+                    id: newConvId,
+                    title: newTitle,
+                    created_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString(),
+                    messages: [
+                      ...updatedMessages,
+                      {
+                        id: assistantMessageId,
+                        role: "assistant",
+                        content: accumulated,
+                        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                        toolStatus: currentTool,
+                      },
+                    ],
+                  });
                   // Notify sidebar to refresh recent chats
                   window.dispatchEvent(new CustomEvent("lavenora:conversations-changed"));
                 }

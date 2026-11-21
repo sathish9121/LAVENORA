@@ -62,13 +62,9 @@ function StoryStudioContent() {
   const handleGenerate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPrompt.trim()) return;
-    setIsGenerating(true);
-    setTimeout(() => {
-      const generated = createProjectFromPrompt(newPrompt, "story");
-      setProject(generated);
-      setIsGenerating(false);
-      setNewPrompt("");
-    }, 600);
+    const generated = createProjectFromPrompt(newPrompt, "story");
+    setProject(generated);
+    setNewPrompt("");
   };
 
   const handleCopyScript = () => {

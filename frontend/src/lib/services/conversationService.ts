@@ -42,50 +42,162 @@ export interface ConversationDetail {
 
 const API_BASE = "";
 
-export async function fetchConversations(): Promise<ConversationSummary[]> {
+// High-speed in-memory caches for instant UI interactions
+const conversationDetailsCache = new Map<string, ConversationDetail>();
+let conversationSummariesCache: ConversationSummary[] | null = null;
+let lastSummariesFetchTime = 0;
+const SUMMARIES_CACHE_TTL = 30000; // 30s cache freshness
+
+export function getCachedSummaries(): ConversationSummary[] | null {
+  return conversationSummariesCache;
+}
+
+export function getCachedConversation(id: string): ConversationDetail | null {
+  return conversationDetailsCache.get(id) || null;
+}
+
+export function setCachedConversation(detail: ConversationDetail): void {
+  conversationDetailsCache.set(detail.id, detail);
+  // Also keep summaries title in sync
+  if (conversationSummariesCache) {
+    const existing = conversationSummariesCache.find((c) => c.id === detail.id);
+    if (existing) {
+      existing.title = detail.title;
+      existing.updated_at = detail.updated_at;
+    } else {
+      conversationSummariesCache.unshift({
+        id: detail.id,
+        title: detail.title,
+        created_at: detail.created_at,
+        updated_at: detail.updated_at,
+      });
+    }
+  }
+}
+
+export function addOptimisticConversation(summary: ConversationSummary): void {
+  if (!conversationSummariesCache) {
+    conversationSummariesCache = [];
+  }
+  conversationSummariesCache = [
+    summary,
+    ...conversationSummariesCache.filter((c) => c.id !== summary.id),
+  ];
+  if (!conversationDetailsCache.has(summary.id)) {
+    conversationDetailsCache.set(summary.id, {
+      id: summary.id,
+      title: summary.title,
+      created_at: summary.created_at,
+      updated_at: summary.updated_at,
+      messages: [],
+    });
+  }
+}
+
+export function removeOptimisticConversation(id: string): void {
+  if (conversationSummariesCache) {
+    conversationSummariesCache = conversationSummariesCache.filter((c) => c.id !== id);
+  }
+  conversationDetailsCache.delete(id);
+}
+
+export function renameOptimisticConversation(id: string, newTitle: string): void {
+  if (conversationSummariesCache) {
+    conversationSummariesCache = conversationSummariesCache.map((c) =>
+      c.id === id ? { ...c, title: newTitle } : c
+    );
+  }
+  const detail = conversationDetailsCache.get(id);
+  if (detail) {
+    detail.title = newTitle;
+    conversationDetailsCache.set(id, detail);
+  }
+}
+
+export async function fetchConversations(forceRefresh = false): Promise<ConversationSummary[]> {
+  const now = Date.now();
+  if (
+    !forceRefresh &&
+    conversationSummariesCache &&
+    now - lastSummariesFetchTime < SUMMARIES_CACHE_TTL
+  ) {
+    return conversationSummariesCache;
+  }
+
   try {
     const res = await fetch(`${API_BASE}/api/v1/conversations`, {
       method: "GET",
       headers: { "Content-Type": "application/json" },
-      cache: "no-store",
     });
-    if (!res.ok) return [];
-    return await res.json();
+
+    if (!res.ok) {
+      return conversationSummariesCache || [];
+    }
+
+    const data: ConversationSummary[] = await res.json();
+    conversationSummariesCache = data;
+    lastSummariesFetchTime = Date.now();
+    return data;
   } catch (e) {
     console.error("Error fetching conversations:", e);
-    return [];
+    return conversationSummariesCache || [];
   }
 }
 
 export async function fetchConversation(id: string): Promise<ConversationDetail | null> {
-  try {
-    const res = await fetch(`${API_BASE}/api/v1/conversations/${id}`, {
-      method: "GET",
-      headers: { "Content-Type": "application/json" },
-      cache: "no-store",
+  // If present in cache, return immediately for instant responsiveness
+  const cached = conversationDetailsCache.get(id);
+
+  // Background fetch to ensure fresh data
+  const fetchPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/conversations/${id}`, {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+      });
+
+      if (!res.ok) return cached || null;
+
+      const data = await res.json();
+      const detail: ConversationDetail = {
+        id: data.id,
+        title: data.title,
+        created_at: data.created_at,
+        updated_at: data.updated_at,
+        messages: (data.messages || []).map((m: any) => ({
+          id: m.id || "msg-" + Date.now(),
+          role: m.role,
+          content: m.content,
+          model: m.model,
+          attachments: m.attachments,
+          timestamp: m.created_at
+            ? new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+            : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        })),
+      };
+
+      conversationDetailsCache.set(id, detail);
+      return detail;
+    } catch (e) {
+      console.error(`Error fetching conversation ${id}:`, e);
+      return cached || null;
+    }
+  })();
+
+  // If we had cached data, return it immediately; otherwise await network
+  if (cached) {
+    // Kick off background revalidation silently
+    fetchPromise.then((fresh) => {
+      if (fresh) {
+        window.dispatchEvent(
+          new CustomEvent("lavenora:conversation-revalidated", { detail: fresh })
+        );
+      }
     });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return {
-      id: data.id,
-      title: data.title,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-      messages: (data.messages || []).map((m: any) => ({
-        id: m.id || "msg-" + Date.now(),
-        role: m.role,
-        content: m.content,
-        model: m.model,
-        attachments: m.attachments,
-        timestamp: m.created_at
-          ? new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-          : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      })),
-    };
-  } catch (e) {
-    console.error(`Error fetching conversation ${id}:`, e);
-    return null;
+    return cached;
   }
+
+  return await fetchPromise;
 }
 
 export async function createNewConversation(title?: string): Promise<ConversationSummary | null> {
@@ -98,7 +210,9 @@ export async function createNewConversation(title?: string): Promise<Conversatio
       headers: { "Content-Type": "application/json" },
     });
     if (!res.ok) return null;
-    return await res.json();
+    const created: ConversationSummary = await res.json();
+    addOptimisticConversation(created);
+    return created;
   } catch (e) {
     console.error("Error creating conversation:", e);
     return null;
@@ -106,6 +220,9 @@ export async function createNewConversation(title?: string): Promise<Conversatio
 }
 
 export async function renameConversation(id: string, title: string): Promise<boolean> {
+  // Optimistic update
+  renameOptimisticConversation(id, title);
+
   try {
     const res = await fetch(`${API_BASE}/api/v1/conversations/${id}`, {
       method: "PATCH",
@@ -120,6 +237,9 @@ export async function renameConversation(id: string, title: string): Promise<boo
 }
 
 export async function deleteConversation(id: string): Promise<boolean> {
+  // Optimistic removal
+  removeOptimisticConversation(id);
+
   try {
     const res = await fetch(`${API_BASE}/api/v1/conversations/${id}`, {
       method: "DELETE",
@@ -131,18 +251,40 @@ export async function deleteConversation(id: string): Promise<boolean> {
   }
 }
 
+let activeSearchController: AbortController | null = null;
+
 export async function searchConversations(query: string): Promise<ConversationSummary[]> {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) {
+    return fetchConversations();
+  }
+
+  // Instant local filtering from cache
+  const localMatches = (conversationSummariesCache || []).filter((c) =>
+    c.title.toLowerCase().includes(trimmed)
+  );
+
+  if (activeSearchController) {
+    activeSearchController.abort();
+  }
+  const controller = new AbortController();
+  activeSearchController = controller;
+
   try {
-    if (!query.trim()) return await fetchConversations();
-    const res = await fetch(`${API_BASE}/api/v1/conversations/search?q=${encodeURIComponent(query)}`, {
-      method: "GET",
-      headers: { "Content-Type": "application/json" },
-    });
-    if (!res.ok) return [];
-    return await res.json();
-  } catch (e) {
-    console.error("Error searching conversations:", e);
-    return [];
+    const res = await fetch(
+      `${API_BASE}/api/v1/conversations/search?q=${encodeURIComponent(query.trim())}`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+      }
+    );
+    if (!res.ok) return localMatches;
+    const remoteMatches: ConversationSummary[] = await res.json();
+    return remoteMatches.length > 0 ? remoteMatches : localMatches;
+  } catch (e: any) {
+    if (e.name === "AbortError") return localMatches;
+    return localMatches;
   }
 }
 
@@ -158,9 +300,10 @@ export async function uploadAttachmentFile(
   }
 
   // Create preview for immediate UI feedback
-  const previewUrl = file.type.startsWith("image/") || file.type.startsWith("video/")
-    ? URL.createObjectURL(file)
-    : undefined;
+  const previewUrl =
+    file.type.startsWith("image/") || file.type.startsWith("video/")
+      ? URL.createObjectURL(file)
+      : undefined;
 
   const res = await fetch("/api/v1/attachments/upload", {
     method: "POST",
