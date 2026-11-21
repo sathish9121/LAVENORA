@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     
     # Providers
     DEFAULT_LLM_PROVIDER: str = "gemini"
-    DEFAULT_LLM_MODEL: str = "gemini-3.8-flash"
+    DEFAULT_LLM_MODEL: str = "gemini-flash-lite-latest"
     
     # API Keys (Stored server-side only)
     GEMINI_API_KEY: str = Field(default="", env="GEMINI_API_KEY")

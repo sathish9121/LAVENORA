@@ -28,7 +28,7 @@ interface MemoryItem {
 
 export default function SettingsPage() {
   const [provider, setProvider] = useState<"gemini" | "openai">("gemini");
-  const [model, setModel] = useState("gemini-3.8-flash");
+  const [model, setModel] = useState("gemini-flash-lite-latest");
   const [language, setLanguage] = useState<"auto" | "telugu" | "english">("auto");
   const [creatorName, setCreatorName] = useState("LAVENORA Creator");
   const [visualStyle, setVisualStyle] = useState("3D Pixar Animation");
@@ -214,7 +214,7 @@ export default function SettingsPage() {
                 onChange={(e) => {
                   const p = e.target.value as "gemini" | "openai";
                   setProvider(p);
-                  setModel(p === "gemini" ? "gemini-3.8-flash" : "gpt-4o-mini");
+                  setModel(p === "gemini" ? "gemini-flash-lite-latest" : "gpt-4o-mini");
                 }}
                 className="w-full bg-obsidian-card border border-obsidian-border rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-gold/50 cursor-pointer"
               >
@@ -234,8 +234,9 @@ export default function SettingsPage() {
               >
                 {provider === "gemini" ? (
                   <>
-                    <option value="gemini-3.8-flash">Gemini 3.8 Flash (Ultra-fast Orchestration)</option>
-                    <option value="gemini-2.5-pro">Gemini 2.5 Pro (Deep Story Reasoning)</option>
+                    <option value="gemini-flash-lite-latest">Gemini Flash-Lite (Fast & Verified)</option>
+                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Creative Speed)</option>
+                    <option value="gemini-3.8-flash">Gemini 3.8 Flash (Multimodal Directorship)</option>
                   </>
                 ) : (
                   <>

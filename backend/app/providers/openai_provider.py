@@ -33,13 +33,15 @@ class OpenAIProvider(BaseLLMProvider):
             "Content-Type": "application/json"
         }
 
-        # Check if live web search is needed
-        last_user_msg = next((m.content for m in reversed(messages) if m.role == "user"), "")
+        # Check if live web search is needed (only if NOT already grounded by Orchestrator)
         search_context = ""
-        if last_user_msg and should_trigger_web_search(last_user_msg):
-            results = perform_live_web_search(last_user_msg, max_results=4)
-            if results:
-                search_context = format_search_context(results)
+        has_existing_grounding = any("[LIVE REAL-TIME WEB SEARCH RESULTS]" in m.content for m in messages)
+        if not has_existing_grounding:
+            last_user_msg = next((m.content for m in reversed(messages) if m.role == "user"), "")
+            if last_user_msg and should_trigger_web_search(last_user_msg):
+                results = perform_live_web_search(last_user_msg, max_results=4)
+                if results:
+                    search_context = format_search_context(results)
 
         formatted_messages = []
         base_system = system_prompt or (
@@ -52,7 +54,7 @@ class OpenAIProvider(BaseLLMProvider):
 
         for i, m in enumerate(messages):
             content = m.content
-            # Append search context to last user message
+            # Append search context to last user message if not already grounded
             if i == len(messages) - 1 and m.role == "user" and search_context:
                 content = f"{search_context}\nUser Question: {content}"
             formatted_messages.append({"role": m.role, "content": content})
@@ -65,25 +67,28 @@ class OpenAIProvider(BaseLLMProvider):
         }
 
         async with httpx.AsyncClient(timeout=60.0) as client:
-            async with client.stream("POST", self.BASE_URL, headers=headers, json=payload) as response:
-                if response.status_code != 200:
-                    err = await response.aread()
-                    yield f"Error from OpenAI API ({response.status_code}): {err.decode('utf-8')}"
-                    return
+            try:
+                async with client.stream("POST", self.BASE_URL, headers=headers, json=payload) as response:
+                    if response.status_code != 200:
+                        err = await response.aread()
+                        yield f"Error from OpenAI API ({response.status_code}): {err.decode('utf-8')}"
+                        return
 
-                async for line in response.aiter_lines():
-                    if line.startswith("data: "):
-                        data_str = line[6:].strip()
-                        if data_str == "[DONE]":
-                            break
-                        try:
-                            chunk = json.loads(data_str)
-                            delta = chunk["choices"][0].get("delta", {})
-                            content = delta.get("content")
-                            if content:
-                                yield content
-                        except Exception:
-                            continue
+                    async for line in response.aiter_lines():
+                        if line.startswith("data: "):
+                            data_str = line[6:].strip()
+                            if data_str == "[DONE]":
+                                break
+                            try:
+                                chunk = json.loads(data_str)
+                                delta = chunk["choices"][0].get("delta", {})
+                                content = delta.get("content")
+                                if content:
+                                    yield content
+                            except Exception:
+                                continue
+            except Exception as e:
+                yield f"⚠️ OpenAI Connection Error: {str(e)}"
 
     async def generate_text(
         self,

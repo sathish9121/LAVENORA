@@ -3,6 +3,7 @@ import asyncio
 from typing import AsyncGenerator, List, Dict, Any, Optional
 from app.schemas.chat import ChatMessage
 from app.orchestrator.intent import classify_intent, TaskIntent
+from app.orchestrator.response import response_engine
 from app.memory.context import ConversationContextEngine
 from app.memory.long_term import long_term_memory_engine
 from app.models.router import model_router
@@ -13,12 +14,12 @@ from app.core.logging import ExecutionTimer, log_orchestration_event
 
 class AIOrchestrator:
     """
-    Central AI Orchestration Engine for LAVENORA.
-    Coordinates memory retrieval, tool execution, model selection,
-    task planning, and streaming response generation.
+    Central AI Orchestration Engine (The LAVENORA AI Brain).
+    Controls request analysis, memory retrieval, tool decision & execution,
+    model routing, context optimization, and real-time streaming response generation.
     """
     def __init__(self):
-        self.context_engine = ConversationContextEngine(max_tokens=4000, max_messages=12)
+        self.context_engine = ConversationContextEngine(max_tokens=4000, max_messages=15)
 
     async def orchestrate_stream(
         self,
@@ -30,73 +31,108 @@ class AIOrchestrator:
         temperature: float = 0.7
     ) -> AsyncGenerator[str, None]:
         with ExecutionTimer("ORCHESTRATE_REQUEST", {"user_id": user_id, "messages": len(messages)}):
-            # Extract last user prompt
+            # 1. Extract and validate user prompt
             user_messages = [m for m in messages if m.role == "user"]
             if not user_messages:
-                yield f"data: {json.dumps({'type': 'token', 'token': 'Please provide a message or creative prompt.'})}\n\n"
-                yield f"data: {json.dumps({'type': 'done'})}\n\n"
+                yield response_engine.token_chunk("Please provide a creative prompt or question.")
+                yield response_engine.done_chunk()
                 return
 
             raw_prompt = user_messages[-1].content
             
-            # 1. Safety Check & Sanitization
+            # 2. Safety Check & Sanitization
             safety = sanitize_input(raw_prompt)
             if not safety.is_safe and safety.risk_score > 0.7:
-                yield f"data: {json.dumps({'type': 'token', 'token': '⚠️ Security Alert: Prompt injection pattern detected. Execution stopped for safety.'})}\n\n"
-                yield f"data: {json.dumps({'type': 'done'})}\n\n"
+                yield response_engine.token_chunk("⚠️ Security Alert: Prompt injection pattern detected. Execution stopped for safety.")
+                yield response_engine.done_chunk()
                 return
 
             prompt = safety.sanitized_text
 
-            # 2. Intent Classification
+            # 3. Intelligent Request Understanding & Intent Classification
             intent = classify_intent(prompt, messages)
-            log_orchestration_event("intent_classified", {"intent": intent.intent_type, "tool": intent.recommended_tool})
+            log_orchestration_event("intent_classified", {
+                "intent": intent.intent_type,
+                "task_type": intent.task_type,
+                "complexity": intent.complexity,
+                "tool": intent.recommended_tool,
+                "requires_tool": intent.requires_tool
+            })
 
-            # Emit intent event to client
-            yield f"data: {json.dumps({'type': 'intent', 'intent': intent.intent_type, 'tool': intent.recommended_tool})}\n\n"
+            # Stream intent event to frontend
+            yield response_engine.intent_chunk(intent)
 
-            # 3. Retrieve Relevant Long-Term Memories
+            # 4. Long-Term Memory Retrieval
+            memory_block = ""
             recalled_memories = await long_term_memory_engine.search_relevant_memories(user_id or "default_user", prompt)
-            memory_block = long_term_memory_engine.format_memories_for_prompt(recalled_memories)
             if recalled_memories:
-                yield f"data: {json.dumps({'type': 'memory_recalled', 'count': len(recalled_memories), 'keys': [m['key'] for m in recalled_memories]})}\n\n"
+                memory_block = long_term_memory_engine.format_memories_for_prompt(recalled_memories)
+                yield response_engine.memory_recalled_chunk(
+                    len(recalled_memories),
+                    [m["key"] for m in recalled_memories]
+                )
 
-            # 4. Handle Complex Task Planning (if applicable)
+            # 5. Tool Decision & Execution System
             tool_observation = ""
+
+            # Case A: Complex Multi-Step Task Planning
             if intent.is_complex_plan:
                 plan = task_execution_engine.decompose_objective(prompt)
-                yield f"data: {json.dumps({'type': 'plan_created', 'plan_id': plan.plan_id, 'steps': [s.dict() for s in plan.steps]})}\n\n"
+                yield response_engine.plan_chunk(
+                    plan.plan_id,
+                    [s.dict() for s in plan.steps],
+                    plan.objective
+                )
 
-                # Execute initial steps in the plan
+                # Execute initial stages in the plan
                 async for plan_event in task_execution_engine.execute_plan(plan, {"user_id": user_id}):
                     yield f"data: {json.dumps(plan_event)}\n\n"
 
                 tool_observation += f"\n--- [TASK PLAN EXECUTION SUMMARY] ---\nObjective: {plan.objective}\nStatus: Completed 4 stages.\n"
 
-            # 5. Execute Authorized Single Tool (if applicable and not a complex plan)
+            # Case B: Single Tool Execution (Web Search, Memory, Code Assistant, File Analyzer)
             elif intent.requires_tool and intent.recommended_tool:
                 tool_name = intent.recommended_tool
                 tool_args = intent.tool_arguments
 
-                yield f"data: {json.dumps({'type': 'tool_start', 'tool': tool_name, 'args': tool_args})}\n\n"
+                yield response_engine.tool_start_chunk(tool_name, tool_args)
                 tool_result = await tool_registry.execute_tool(tool_name, tool_args, {"user_id": user_id})
 
                 if tool_result.success:
-                    yield f"data: {json.dumps({'type': 'tool_result', 'tool': tool_name, 'success': True, 'output': tool_result.output})}\n\n"
-                    # Format tool output for model prompt
+                    yield response_engine.tool_result_chunk(tool_name, True, output=tool_result.output)
+                    # Format tool observation for model context
                     if tool_name == "web_search":
                         tool_observation += tool_result.output.get("formatted_context", "")
                     elif tool_name == "web_reader":
-                        tool_observation += f"\n--- [WEBPAGE CONTENT: {tool_result.output.get('title')}] ---\n{tool_result.output.get('content')}\n--- [END WEBPAGE] ---\n"
+                        tool_observation += (
+                            f"\n--- [WEBPAGE CONTENT: {tool_result.output.get('title')}] ---\n"
+                            f"{tool_result.output.get('content')}\n--- [END WEBPAGE] ---\n"
+                        )
                     elif tool_name == "memory_manager":
                         tool_observation += f"\n[MEMORY SYSTEM NOTIFICATION: {tool_result.output.get('message')}]\n"
+                    elif tool_name == "code_assistant":
+                        tool_observation += (
+                            f"\n--- [CODE ANALYSIS REPORT] ---\n"
+                            f"Language: {tool_result.output.get('language')}\n"
+                            f"Syntax Valid: {tool_result.output.get('is_valid')}\n"
+                            f"Diagnostics: {tool_result.output.get('diagnostics')}\n"
+                            f"--- [END CODE REPORT] ---\n"
+                        )
+                    elif tool_name == "file_analyzer":
+                        tool_observation += (
+                            f"\n--- [FILE ANALYSIS SUMMARY] ---\n"
+                            f"Format: {tool_result.output.get('format')}\n"
+                            f"Summary: {tool_result.output.get('summary')}\n"
+                            f"Metrics: {json.dumps(tool_result.output.get('metrics', {}))}\n"
+                            f"--- [END FILE SUMMARY] ---\n"
+                        )
                     else:
                         tool_observation += f"\n--- [TOOL '{tool_name}' OUTPUT] ---\n{json.dumps(tool_result.output)}\n--- [END TOOL OUTPUT] ---\n"
                 else:
-                    yield f"data: {json.dumps({'type': 'tool_result', 'tool': tool_name, 'success': False, 'error': tool_result.error})}\n\n"
+                    yield response_engine.tool_result_chunk(tool_name, False, error=tool_result.error)
                     tool_observation += f"\n[Tool Execution Notice: {tool_result.error}]\n"
 
-            # 6. Model Resolution via Model Router
+            # 6. Intelligent Model Routing
             try:
                 selected_provider, selected_model_name = model_router.resolve_provider_and_model(
                     task_type=intent.intent_type,
@@ -104,16 +140,16 @@ class AIOrchestrator:
                     user_model=model
                 )
             except ValueError as e:
-                yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
-                yield f"data: {json.dumps({'type': 'done'})}\n\n"
+                yield response_engine.error_chunk(str(e))
+                yield response_engine.done_chunk()
                 return
 
-            # 7. Formulate Context & System Prompt
+            # 7. Formulate Context & Bilingual System Prompt
             language_directive = ""
-            if language == "telugu" or "తెలుగు" in prompt:
+            if intent.detected_language == "telugu" or language == "telugu" or "తెలుగు" in prompt:
                 language_directive = (
                     "Respond primarily in clear, natural, and expressive Telugu (తెలుగు) script. "
-                    "Include English phonetic pronunciation or subtitles when writing cinematic dialogues."
+                    "When writing cinematic scenes or dialogues, include Telugu script with natural conversational flow."
                 )
             else:
                 language_directive = "You are fluent in both English and Telugu. Respond naturally in the user's language."
@@ -127,11 +163,11 @@ class AIOrchestrator:
                 "Guidelines:\n"
                 "- When live web search results are provided in context, answer factually and cite sources using markdown links [Title](URL).\n"
                 "- When creative productions are requested, organize with scene breakdowns, camera cues, and dialogue.\n"
-                "- Be concise, articulate, and respectful.\n"
+                "- For simple conversational messages, be concise, warm, and articulate without unneeded verbosity.\n"
                 f"{memory_block}\n"
             )
 
-            # Compact conversation context
+            # Compact conversation context using sliding window
             compacted_messages = self.context_engine.compact_context(messages, system_instruction)
 
             # Inject tool observations into the latest user message
@@ -150,11 +186,11 @@ class AIOrchestrator:
                     temperature=temperature,
                     system_prompt=system_instruction
                 ):
-                    yield f"data: {json.dumps({'type': 'token', 'token': token})}\n\n"
+                    yield response_engine.token_chunk(token)
             except Exception as e:
-                yield f"data: {json.dumps({'type': 'error', 'error': f'Model streaming failed: {str(e)}'})}\n\n"
+                yield response_engine.error_chunk(f"Model streaming failed: {str(e)}")
 
-            # Emit final completion
-            yield f"data: {json.dumps({'type': 'done', 'model': selected_model_name})}\n\n"
+            # 9. Emit final completion
+            yield response_engine.done_chunk(model=selected_model_name)
 
 ai_orchestrator = AIOrchestrator()

@@ -49,7 +49,7 @@ function ChatContent() {
   const initialPrompt = searchParams.get("prompt");
 
   const [selectedProvider, setSelectedProvider] = useState<"gemini" | "openai">("gemini");
-  const [selectedModel, setSelectedModel] = useState<string>("gemini-3.8-flash");
+  const [selectedModel, setSelectedModel] = useState<string>("gemini-flash-lite-latest");
 
   // Load preferences from localStorage on mount
   useEffect(() => {
@@ -348,11 +348,14 @@ function ChatContent() {
               }}
               className="bg-transparent text-gray-300 text-xs focus:outline-none cursor-pointer"
             >
+              <option value="gemini:gemini-flash-lite-latest" className="bg-obsidian-card text-white">
+                Gemini Flash-Lite (Fast & Verified)
+              </option>
+              <option value="gemini:gemini-3.5-flash-lite" className="bg-obsidian-card text-white">
+                Gemini 3.5 Flash-Lite
+              </option>
               <option value="gemini:gemini-3.8-flash" className="bg-obsidian-card text-white">
                 Gemini 3.8 Flash (Orchestrator)
-              </option>
-              <option value="gemini:gemini-2.5-pro" className="bg-obsidian-card text-white">
-                Gemini 2.5 Pro (Deep Reasoning)
               </option>
               <option value="openai:gpt-4o-mini" className="bg-obsidian-card text-white">
                 OpenAI GPT-4o-mini

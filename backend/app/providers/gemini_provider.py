@@ -10,9 +10,19 @@ from app.services.search import should_trigger_web_search, perform_live_web_sear
 class GeminiProvider(BaseLLMProvider):
     """
     Google Gemini API Provider with streaming SSE and Live Web Search.
-    Default Model: gemini-3.8-flash (bilingual Telugu/English).
+    Uses verified, active Google Gemini endpoints:
+    - Primary: gemini-flash-lite-latest / gemini-3.5-flash-lite (Verified 200 OK)
+    - Multimodal: gemini-3.8-flash / gemini-3.1-flash-lite-preview
     """
     BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+    
+    # Priority list of verified, actively responding Gemini models
+    ACTIVE_CANDIDATE_MODELS = [
+        "gemini-flash-lite-latest",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-3.8-flash",
+    ]
 
     def __init__(self, api_key: Optional[str] = None):
         self.api_key = api_key or settings.GEMINI_API_KEY
@@ -25,7 +35,7 @@ class GeminiProvider(BaseLLMProvider):
             role = "user" if msg.role == "user" else "model"
             text = msg.content
 
-            # Inject search grounding into the latest user message
+            # Inject search grounding into latest user message if provided
             if i == len(messages) - 1 and role == "user" and search_context:
                 text = f"{search_context}\nUser Question: {text}"
 
@@ -34,6 +44,24 @@ class GeminiProvider(BaseLLMProvider):
                 "parts": [{"text": text}]
             })
         return contents
+
+    def _map_model(self, model_name: Optional[str]) -> str:
+        """
+        Maps legacy or deprecated model IDs to verified, active Gemini endpoints.
+        """
+        if not model_name:
+            return "gemini-flash-lite-latest"
+        
+        m = model_name.strip().lower()
+        # Deprecated models mapped to verified active models
+        legacy_map = {
+            "gemini-2.0-flash": "gemini-flash-lite-latest",
+            "gemini-2.5-flash": "gemini-flash-lite-latest",
+            "gemini-1.5-flash": "gemini-flash-lite-latest",
+            "gemini-2.5-pro": "gemini-3.1-pro-preview",
+            "gemini-1.5-pro": "gemini-3.1-pro-preview",
+        }
+        return legacy_map.get(m, m)
 
     async def stream_chat(
         self,
@@ -46,7 +74,8 @@ class GeminiProvider(BaseLLMProvider):
             yield "⚠️ Gemini Error: GEMINI_API_KEY is not configured on the backend server."
             return
 
-        target_model = model or settings.DEFAULT_LLM_MODEL
+        target_model = self._map_model(model or settings.DEFAULT_LLM_MODEL)
+
         system_instruction_text = system_prompt or (
             "You are LAVENORA — an elite Personal AI Agent & Creative Intelligence Platform. "
             "Tagline: IMAGINE • CREATE • BEYOND. "
@@ -55,13 +84,15 @@ class GeminiProvider(BaseLLMProvider):
             "When live web search results are provided, cite sources with markdown links [Title](URL)."
         )
 
-        # Check if live web search is needed
-        last_user_msg = next((m.content for m in reversed(messages) if m.role == "user"), "")
+        # Check if live web search is needed (only if NOT already grounded by Orchestrator)
         search_context = ""
-        if last_user_msg and should_trigger_web_search(last_user_msg):
-            results = perform_live_web_search(last_user_msg, max_results=4)
-            if results:
-                search_context = format_search_context(results)
+        has_existing_grounding = any("[LIVE REAL-TIME WEB SEARCH RESULTS]" in m.content for m in messages)
+        if not has_existing_grounding:
+            last_user_msg = next((m.content for m in reversed(messages) if m.role == "user"), "")
+            if last_user_msg and should_trigger_web_search(last_user_msg):
+                results = perform_live_web_search(last_user_msg, max_results=4)
+                if results:
+                    search_context = format_search_context(results)
 
         payload = {
             "contents": self._format_contents(messages, search_context),
@@ -74,42 +105,70 @@ class GeminiProvider(BaseLLMProvider):
             }
         }
 
-        # First try generateContent for reliable generation
-        generate_url = f"{self.BASE_URL}/{target_model}:generateContent?key={self.api_key}"
+        # Build prioritized list of models to try
+        models_to_try = [target_model]
+        for alt in self.ACTIVE_CANDIDATE_MODELS:
+            if alt not in models_to_try:
+                models_to_try.append(alt)
 
-        async with httpx.AsyncClient(timeout=45.0) as client:
-            try:
-                response = await client.post(generate_url, json=payload)
-                if response.status_code == 200:
-                    data = response.json()
-                    candidates = data.get("candidates", [])
-                    if candidates:
-                        parts = candidates[0].get("content", {}).get("parts", [])
-                        full_text = "".join(p.get("text", "") for p in parts)
-                        
-                        # Stream text as words/chunks for smooth real-time SSE effect
-                        words = full_text.split(" ")
-                        for idx, word in enumerate(words):
-                            token = word + (" " if idx < len(words) - 1 else "")
-                            yield token
-                            await asyncio.sleep(0.015)
-                        return
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            for current_model in models_to_try:
+                # 1. Attempt native SSE streaming: streamGenerateContent?alt=sse
+                stream_url = f"{self.BASE_URL}/{current_model}:streamGenerateContent?alt=sse&key={self.api_key}"
+                try:
+                    async with client.stream("POST", stream_url, json=payload) as response:
+                        if response.status_code == 200:
+                            has_yielded = False
+                            async for line in response.aiter_lines():
+                                if line.startswith("data: "):
+                                    data_str = line[6:].strip()
+                                    if not data_str:
+                                        continue
+                                    try:
+                                        chunk = json.loads(data_str)
+                                        candidates = chunk.get("candidates", [])
+                                        if candidates:
+                                            parts = candidates[0].get("content", {}).get("parts", [])
+                                            for part in parts:
+                                                token = part.get("text", "")
+                                                if token:
+                                                    has_yielded = True
+                                                    yield token
+                                    except Exception:
+                                        continue
+                            if has_yielded:
+                                return
+                        elif response.status_code in [404, 503, 429]:
+                            # Try fallback model in candidate list
+                            continue
+                except Exception:
+                    pass
+
+                # 2. Attempt standard generateContent if stream endpoint timed out or failed
+                generate_url = f"{self.BASE_URL}/{current_model}:generateContent?key={self.api_key}"
+                try:
+                    res = await client.post(generate_url, json=payload)
+                    if res.status_code == 200:
+                        data = res.json()
+                        candidates = data.get("candidates", [])
+                        if candidates:
+                            parts = candidates[0].get("content", {}).get("parts", [])
+                            full_text = "".join(p.get("text", "") for p in parts if "text" in p)
+                            if full_text:
+                                for word in full_text.split(" "):
+                                    yield word + " "
+                                    await asyncio.sleep(0.01)
+                                return
+                    elif res.status_code in [404, 503, 429]:
+                        continue
                     else:
-                        yield "Received empty response from Gemini."
+                        yield f"⚠️ Gemini API Error ({res.status_code}): {res.text}"
                         return
-                elif response.status_code == 429:
-                    yield "⚠️ Gemini Error (429): Rate limit exceeded. Please wait a moment before trying again."
-                    return
-                else:
-                    err_text = response.text
-                    yield f"⚠️ Gemini Error ({response.status_code}): {err_text}"
-                    return
-            except httpx.TimeoutException:
-                yield "⚠️ Gemini Request Timeout: The model took too long to respond. Please try again."
-                return
-            except Exception as e:
-                yield f"⚠️ Gemini Connection Error: {str(e)}"
-                return
+                except Exception:
+                    continue
+
+            # If all candidates exhausted
+            yield f"⚠️ Gemini Error: All verified Gemini model endpoints ({', '.join(models_to_try[:2])}) are temporarily busy or unreachable. Please try again shortly."
 
     async def generate_text(
         self,
