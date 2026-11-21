@@ -7,6 +7,7 @@ from pydantic import Field
 # Backend root directory path
 BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 ENV_PATH = BACKEND_DIR / ".env"
+DEFAULT_DB_FILE = BACKEND_DIR / "lavenora.db"
 
 class Settings(BaseSettings):
     APP_NAME: str = "LAVENORA"
@@ -18,8 +19,8 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     
-    # Database
-    DATABASE_URL: str = "sqlite+aiosqlite:///./lavenora.db"
+    # Database (defaults to absolute path for SQLite)
+    DATABASE_URL: str = f"sqlite+aiosqlite:///{DEFAULT_DB_FILE.as_posix()}"
     
     # Providers
     DEFAULT_LLM_PROVIDER: str = "gemini"
@@ -34,7 +35,7 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str = Field(default="", env="SUPABASE_JWT_SECRET")
 
     # Storage
-    STORAGE_DIR: str = "./storage"
+    STORAGE_DIR: str = str(BACKEND_DIR / "storage")
 
     class Config:
         env_file = str(ENV_PATH) if ENV_PATH.exists() else ".env"

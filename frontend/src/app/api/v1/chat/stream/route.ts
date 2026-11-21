@@ -11,14 +11,18 @@ export async function POST(req: NextRequest) {
       ? userMessages[userMessages.length - 1].content
       : "Create a 3D animated video in Telugu";
 
-    // 1. Forward to FastAPI backend with real Gemini / OpenAI streaming
+    // 1. Forward to FastAPI AI Orchestrator streaming gateway
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s timeout for real AI generation
 
-      const fastApiResponse = await fetch("http://127.0.0.1:8000/api/v1/chat/stream", {
+      const authHeader = req.headers.get("authorization") || "";
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (authHeader) headers["Authorization"] = authHeader;
+
+      const fastApiResponse = await fetch("http://127.0.0.1:8000/api/v1/orchestrator/stream", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(body),
         signal: controller.signal,
       });

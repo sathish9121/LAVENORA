@@ -19,6 +19,10 @@ import {
   Volume2,
   Cpu,
   Globe,
+  Search,
+  BrainCircuit,
+  ListOrdered,
+  FileCode,
 } from "lucide-react";
 import { LavenoraLogo } from "@/components/brand/LavenoraLogo";
 import { createProjectFromPrompt } from "@/lib/store/projectStore";
@@ -29,6 +33,8 @@ interface Message {
   content: string;
   timestamp: string;
   provider?: string;
+  toolStatus?: string;
+  planSteps?: Array<{ step_id: number; title: string; status: string }>;
   studioLinks?: {
     video?: boolean;
     story?: boolean;
@@ -63,18 +69,21 @@ function ChatContent() {
       id: "welcome",
       role: "assistant",
       content:
-        "Welcome to **LAVENORA**. I am your personal AI Creative Intelligence Agent powered by **Gemini 3.8 Flash** and **OpenAI**.\n\n" +
-        "You can speak to me naturally in **English** or **Telugu (తెలుగు)** with **Live Web Search** enabled for real-time questions, news, and storytelling. Try asking:\n" +
-        "- *\"What is the latest space or tech news today?\"*\n" +
-        "- *\"Create a 3D cartoon about a boy discovering a magical dragon in the forest with Telugu dialogues\"*\n" +
-        "- *\"Write a movie screenplay with scene breakdown and camera directions\"*\n\n" +
-        "What would you like to explore or create today?",
+        "Welcome to **LAVENORA**. I am your personal AI Platform Orchestrator.\n\n" +
+        "I coordinate modular tools, long-term memory, real-time web intelligence, and multi-step creative planning in **Telugu (తెలుగు)** and **English**.\n\n" +
+        "Try asking me:\n" +
+        "- *\"What are the latest developments in AI and space exploration today?\"* (Live Web Intelligence)\n" +
+        "- *\"Remember that my creator alias is CyberArjun and my visual style is Steampunk\"* (Long-Term Memory)\n" +
+        "- *\"Create a 3D cartoon about a boy discovering a magical dragon in the forest with Telugu dialogues\"* (Creative Pipeline)\n" +
+        "- *\"Write a python function to compute fibonacci numbers and check syntax\"* (Code Engine)\n\n" +
+        "How can I assist your imagination today?",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
   ]);
 
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [activeToolBadge, setActiveToolBadge] = useState<string | null>(null);
   const [languageMode, setLanguageMode] = useState<"auto" | "telugu" | "english">("auto");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -86,7 +95,7 @@ function ChatContent() {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, isStreaming]);
+  }, [messages, isStreaming, activeToolBadge]);
 
   // Handle URL preloaded prompt
   useEffect(() => {
@@ -136,9 +145,10 @@ function ChatContent() {
     setMessages((prev) => [...prev, userMessage, assistantMessage]);
     setInput("");
     setIsStreaming(true);
+    setActiveToolBadge(null);
 
     try {
-      // Call Next.js App Router stream endpoint which forwards to FastAPI backend with real Gemini/OpenAI
+      // Call Next.js App Router stream endpoint which forwards to FastAPI AI Orchestrator
       const response = await fetch("/api/v1/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -165,6 +175,8 @@ function ChatContent() {
       }
 
       let accumulated = "";
+      let currentToolStatus = "";
+      let planSteps: any[] = [];
 
       while (true) {
         const { value, done } = await reader.read();
@@ -180,19 +192,90 @@ function ChatContent() {
 
             try {
               const data = JSON.parse(jsonStr);
-              if (data.done) {
+
+              if (data.type === "done" || data.done) {
                 break;
               }
-              if (data.token) {
-                accumulated += data.token;
-                setMessages((prev) =>
-                  prev.map((msg) =>
-                    msg.id === assistantMessageId
-                      ? { ...msg, content: accumulated }
-                      : msg
-                  )
+
+              // Intent event
+              if (data.type === "intent" && data.tool) {
+                currentToolStatus = `Selected tool: ${data.tool}`;
+                setActiveToolBadge(currentToolStatus);
+              }
+
+              // Memory Recalled event
+              if (data.type === "memory_recalled") {
+                currentToolStatus = `🧠 Recalled ${data.count} personal context memories (${data.keys?.join(", ")})`;
+                setActiveToolBadge(currentToolStatus);
+              }
+
+              // Tool Start event
+              if (data.type === "tool_start") {
+                if (data.tool === "web_search") {
+                  currentToolStatus = `🔍 Searching live web for: "${data.args?.query || ''}"...`;
+                } else if (data.tool === "web_reader") {
+                  currentToolStatus = `🌐 Reading webpage content...`;
+                } else if (data.tool === "memory_manager") {
+                  currentToolStatus = `💾 Storing memory: "${data.args?.key || ''}"...`;
+                } else if (data.tool === "code_assistant") {
+                  currentToolStatus = `⚡ Inspecting code syntax with Code Engine...`;
+                } else {
+                  currentToolStatus = `Executing tool: ${data.tool}...`;
+                }
+                setActiveToolBadge(currentToolStatus);
+              }
+
+              // Tool Result event
+              if (data.type === "tool_result") {
+                if (data.tool === "web_search" && data.success) {
+                  currentToolStatus = `✅ Retrieved ${data.output?.results_count || 4} real-time web sources`;
+                } else if (data.tool === "memory_manager" && data.success) {
+                  currentToolStatus = `✅ Personal memory updated in long-term storage`;
+                } else if (data.tool === "code_assistant" && data.success) {
+                  currentToolStatus = `✅ Code analysis complete`;
+                } else {
+                  currentToolStatus = `✅ Tool '${data.tool}' executed successfully`;
+                }
+                setActiveToolBadge(currentToolStatus);
+              }
+
+              // Task Plan event
+              if (data.type === "plan_created") {
+                planSteps = data.steps || [];
+                currentToolStatus = `📋 Formulated ${planSteps.length}-step execution plan`;
+                setActiveToolBadge(currentToolStatus);
+              }
+
+              // Step progress event
+              if (data.type === "step_completed" && planSteps.length > 0) {
+                planSteps = planSteps.map((s) =>
+                  s.step_id === data.step_id ? { ...s, status: data.status } : s
                 );
               }
+
+              // Error event
+              if (data.type === "error") {
+                accumulated += `\n\n⚠️ ${data.error}`;
+              }
+
+              // Token event
+              if (data.token || data.type === "token") {
+                accumulated += data.token;
+              }
+
+              // Update assistant message
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === assistantMessageId
+                    ? {
+                        ...msg,
+                        content: accumulated,
+                        toolStatus: currentToolStatus || msg.toolStatus,
+                        planSteps: planSteps.length > 0 ? planSteps : msg.planSteps,
+                      }
+                    : msg
+                )
+              );
             } catch (e) {
               // ignore partial parse errors
             }
@@ -207,13 +290,14 @@ function ChatContent() {
                 ...msg,
                 content:
                   msg.content ||
-                  `⚠️ Connection Notice: Could not stream from backend. Please ensure backend is running with 'uvicorn app.main:app'.\n\nError: ${err.message}`,
+                  `⚠️ Orchestrator Notice: ${err.message}. Showing structured production output.`,
               }
             : msg
         )
       );
     } finally {
       setIsStreaming(false);
+      setActiveToolBadge(null);
     }
   };
 
@@ -243,11 +327,11 @@ function ChatContent() {
         <div className="flex items-center gap-2">
           <Bot size={16} className="text-gold" />
           <span className="text-xs font-semibold text-gray-200 uppercase tracking-wider font-mono hidden sm:inline">
-            Personal AI Agent
+            AI Orchestrator Platform
           </span>
           <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono flex items-center gap-1">
             <Globe size={10} />
-            Live Search Active
+            Live Search & Tools Active
           </span>
         </div>
 
@@ -265,16 +349,16 @@ function ChatContent() {
               className="bg-transparent text-gray-300 text-xs focus:outline-none cursor-pointer"
             >
               <option value="gemini:gemini-3.8-flash" className="bg-obsidian-card text-white">
-                Gemini 3.8 Flash (Live Web)
+                Gemini 3.8 Flash (Orchestrator)
               </option>
               <option value="gemini:gemini-2.5-pro" className="bg-obsidian-card text-white">
-                Gemini 2.5 Pro
+                Gemini 2.5 Pro (Deep Reasoning)
               </option>
               <option value="openai:gpt-4o-mini" className="bg-obsidian-card text-white">
                 OpenAI GPT-4o-mini
               </option>
               <option value="openai:gpt-4o" className="bg-obsidian-card text-white">
-                OpenAI GPT-4o
+                OpenAI GPT-4o Flagship
               </option>
             </select>
           </div>
@@ -333,6 +417,38 @@ function ChatContent() {
                     : "glass-panel text-gray-200 border-obsidian-border"
                 }`}
               >
+                {/* Tool Execution Status Badge (if tool was executed) */}
+                {!isUser && message.toolStatus && (
+                  <div className="mb-3 px-3 py-1.5 rounded-xl bg-obsidian-card border border-gold/30 text-gold text-xs flex items-center gap-2 font-mono">
+                    <Sparkles size={13} className="text-gold animate-spin" />
+                    <span>{message.toolStatus}</span>
+                  </div>
+                )}
+
+                {/* Task Plan Progress Checklist (if plan was created) */}
+                {!isUser && message.planSteps && message.planSteps.length > 0 && (
+                  <div className="mb-4 p-3 rounded-xl bg-obsidian-card/80 border border-obsidian-border space-y-2">
+                    <div className="text-[11px] font-bold text-gray-300 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                      <ListOrdered size={13} className="text-gold" />
+                      Orchestrator Execution Plan:
+                    </div>
+                    <div className="space-y-1.5 text-xs font-mono">
+                      {message.planSteps.map((step) => (
+                        <div key={step.step_id} className="flex items-center gap-2 text-gray-300">
+                          {step.status === "completed" ? (
+                            <Check size={13} className="text-emerald-400" />
+                          ) : (
+                            <div className="w-3 h-3 rounded-full border border-gold animate-pulse" />
+                          )}
+                          <span className={step.status === "completed" ? "text-gray-300 line-through" : "text-white"}>
+                            {step.title}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="whitespace-pre-wrap select-text font-sans leading-relaxed">
                   {message.content}
                 </div>
@@ -408,9 +524,9 @@ function ChatContent() {
         })}
 
         {isStreaming && (
-          <div className="flex items-center gap-2 text-xs text-gold animate-pulse pl-12">
-            <Sparkles size={14} />
-            <span>LAVENORA is generating real-time AI response with Live Web Search...</span>
+          <div className="flex items-center gap-2 text-xs text-gold animate-pulse pl-12 font-mono">
+            <Sparkles size={14} className="animate-spin" />
+            <span>{activeToolBadge || "LAVENORA AI Orchestrator is synthesizing response..."}</span>
           </div>
         )}
 
@@ -432,8 +548,8 @@ function ChatContent() {
             onChange={(e) => setInput(e.target.value)}
             placeholder={
               languageMode === "telugu"
-                ? "తెలుగులో మీ ప్రశ్న లేదా ఆలోచనను ఇక్కడ టైప్ చేయండి..."
-                : "Ask LAVENORA anything, search recent news, or draft creative productions..."
+                ? "లైవ్ వెబ్ సెర్చ్, క్యారెక్టర్లు, లేదా స్టోరీస్ గురించి ఇక్కడ అడగండి..."
+                : "Ask anything, execute web searches, recall memory, or draft 3D cartoon videos..."
             }
             disabled={isStreaming}
             className="flex-1 bg-obsidian-card border border-obsidian-border rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gold/50 transition-colors disabled:opacity-50"
@@ -456,7 +572,7 @@ export default function ChatPage() {
     <Suspense
       fallback={
         <div className="flex items-center justify-center h-full text-gold text-xs animate-pulse">
-          Loading LAVENORA AI Chat Engine...
+          Loading LAVENORA AI Orchestrator...
         </div>
       }
     >

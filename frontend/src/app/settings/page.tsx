@@ -15,7 +15,16 @@ import {
   Sliders,
   Palette,
   Check,
+  BrainCircuit,
+  Plus,
 } from "lucide-react";
+
+interface MemoryItem {
+  id: string;
+  key: string;
+  value: string;
+  category: string;
+}
 
 export default function SettingsPage() {
   const [provider, setProvider] = useState<"gemini" | "openai">("gemini");
@@ -25,6 +34,16 @@ export default function SettingsPage() {
   const [visualStyle, setVisualStyle] = useState("3D Pixar Animation");
   const [webSearchEnabled, setWebSearchEnabled] = useState(true);
   const [memoryEnabled, setMemoryEnabled] = useState(true);
+
+  // Long-term memories state
+  const [memories, setMemories] = useState<MemoryItem[]>([
+    { id: "1", key: "creator_alias", value: "Creative Director", category: "persona" },
+    { id: "2", key: "favorite_style", value: "3D Pixar & Steampunk Indian Fantasy", category: "preference" },
+    { id: "3", key: "primary_languages", value: "Telugu (తెలుగు) & English", category: "preference" },
+  ]);
+  const [newMemKey, setNewMemKey] = useState("");
+  const [newMemVal, setNewMemVal] = useState("");
+  const [newMemCat, setNewMemCat] = useState("preference");
 
   const [saved, setSaved] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -42,6 +61,10 @@ export default function SettingsPage() {
         if (p.visualStyle) setVisualStyle(p.visualStyle);
         if (typeof p.webSearchEnabled === "boolean") setWebSearchEnabled(p.webSearchEnabled);
         if (typeof p.memoryEnabled === "boolean") setMemoryEnabled(p.memoryEnabled);
+      }
+      const storedMems = localStorage.getItem("lavenora_saved_memories");
+      if (storedMems) {
+        setMemories(JSON.parse(storedMems));
       }
     } catch (e) {}
   }, []);
@@ -64,6 +87,34 @@ export default function SettingsPage() {
     setTimeout(() => setSaved(false), 3000);
   };
 
+  const handleAddMemory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMemKey.trim() || !newMemVal.trim()) return;
+    const item: MemoryItem = {
+      id: "mem-" + Date.now(),
+      key: newMemKey.trim().toLowerCase(),
+      value: newMemVal.trim(),
+      category: newMemCat,
+    };
+    const updated = [item, ...memories];
+    setMemories(updated);
+    try {
+      localStorage.setItem("lavenora_saved_memories", JSON.stringify(updated));
+    } catch (e) {}
+    setNewMemKey("");
+    setNewMemVal("");
+    showNotification(`Memory '${item.key}' stored successfully.`);
+  };
+
+  const handleDeleteMemoryItem = (id: string) => {
+    const updated = memories.filter((m) => m.id !== id);
+    setMemories(updated);
+    try {
+      localStorage.setItem("lavenora_saved_memories", JSON.stringify(updated));
+    } catch (e) {}
+    showNotification("Memory item deleted.");
+  };
+
   const handleClearChatHistory = () => {
     if (confirm("Clear all active chat conversations and creative transcripts?")) {
       localStorage.removeItem("lavenora_chat_history");
@@ -74,8 +125,8 @@ export default function SettingsPage() {
   const handleDeletePersonalMemory = () => {
     if (confirm("Delete all saved personal assistant memory, context anchors, and preferences?")) {
       localStorage.removeItem("lavenora_user_preferences");
-      localStorage.removeItem("lavenora_all_projects");
-      localStorage.removeItem("lavenora_current_project");
+      localStorage.removeItem("lavenora_saved_memories");
+      setMemories([]);
       showNotification("Personal AI memory and stored context deleted.");
     }
   };
@@ -92,10 +143,10 @@ export default function SettingsPage() {
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2.5">
             <Settings className="text-gold" size={24} />
-            <span>Personal AI Settings & Preferences</span>
+            <span>Personal AI Settings & Orchestration</span>
           </h1>
           <p className="text-xs text-gray-400 mt-1">
-            Customize your AI assistant persona, bilingual defaults, and creative studio preferences.
+            Customize your AI assistant persona, long-term memory, bilingual defaults, and creative studio preferences.
           </p>
         </div>
       </div>
@@ -132,7 +183,7 @@ export default function SettingsPage() {
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span className="text-xs font-semibold text-white">Google Gemini AI</span>
             </div>
-            <span className="text-[10px] font-mono text-emerald-400">Connected (3.8 Flash)</span>
+            <span className="text-[10px] font-mono text-emerald-400">Connected (3.8 Flash & 2.5 Pro)</span>
           </div>
 
           <div className="p-3 rounded-xl bg-obsidian-card border border-obsidian-border flex items-center justify-between">
@@ -140,7 +191,7 @@ export default function SettingsPage() {
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span className="text-xs font-semibold text-white">OpenAI GPT</span>
             </div>
-            <span className="text-[10px] font-mono text-emerald-400">Connected (GPT-4o)</span>
+            <span className="text-[10px] font-mono text-emerald-400">Connected (GPT-4o & Mini)</span>
           </div>
         </div>
       </div>
@@ -183,9 +234,8 @@ export default function SettingsPage() {
               >
                 {provider === "gemini" ? (
                   <>
-                    <option value="gemini-3.8-flash">Gemini 3.8 Flash (Ultra-fast, Real-time)</option>
+                    <option value="gemini-3.8-flash">Gemini 3.8 Flash (Ultra-fast Orchestration)</option>
                     <option value="gemini-2.5-pro">Gemini 2.5 Pro (Deep Story Reasoning)</option>
-                    <option value="gemini-flash-latest">Gemini Flash Latest</option>
                   </>
                 ) : (
                   <>
@@ -258,32 +308,99 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Section 3: Memory & Privacy Controls */}
+        {/* Section 3: Long-Term Persistent Memory Vault */}
+        <div className="glass-panel p-6 rounded-2xl border border-obsidian-border space-y-4">
+          <div className="flex items-center justify-between pb-2 border-b border-obsidian-border">
+            <div className="flex items-center gap-2">
+              <BrainCircuit className="text-gold" size={18} />
+              <h3 className="text-sm font-semibold text-white">Long-Term Memory Vault</h3>
+            </div>
+            <span className="text-[10px] font-mono text-gold bg-gold/10 px-2 py-0.5 rounded border border-gold/30">
+              {memories.length} Stored Anchors
+            </span>
+          </div>
+
+          <p className="text-xs text-gray-400">
+            These facts and preferences are persistently recalled by the AI Orchestrator to personalize your creative screenplays, characters, and conversation.
+          </p>
+
+          {/* Memory Items List */}
+          <div className="space-y-2">
+            {memories.map((m) => (
+              <div
+                key={m.id}
+                className="p-3 rounded-xl bg-obsidian-card border border-obsidian-border flex items-center justify-between text-xs"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-white font-mono">{m.key}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-black/40 text-[9px] text-gray-400 uppercase font-mono">
+                      {m.category}
+                    </span>
+                  </div>
+                  <p className="text-gray-300 mt-0.5">{m.value}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteMemoryItem(m.id)}
+                  className="p-1 text-gray-500 hover:text-rose-400 transition-colors"
+                  title="Delete Memory"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Add New Memory Input */}
+          <div className="p-3.5 rounded-xl bg-black/30 border border-obsidian-border/80 space-y-2">
+            <span className="text-[11px] font-bold text-gray-300 font-mono">Add New Memory Anchor:</span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="text"
+                placeholder="Key (e.g. favorite_hero)"
+                value={newMemKey}
+                onChange={(e) => setNewMemKey(e.target.value)}
+                className="bg-obsidian-card border border-obsidian-border rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                placeholder="Value (e.g. Arjun the Dragon Rider)"
+                value={newMemVal}
+                onChange={(e) => setNewMemVal(e.target.value)}
+                className="bg-obsidian-card border border-obsidian-border rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none"
+              />
+              <div className="flex gap-2">
+                <select
+                  value={newMemCat}
+                  onChange={(e) => setNewMemCat(e.target.value)}
+                  className="bg-obsidian-card border border-obsidian-border rounded-lg px-2 py-1.5 text-xs text-gray-300 focus:outline-none"
+                >
+                  <option value="preference">Preference</option>
+                  <option value="fact">Fact</option>
+                  <option value="project">Project</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleAddMemory}
+                  className="px-3 py-1.5 rounded-lg bg-gold text-obsidian-void font-bold text-xs hover:brightness-110 flex items-center gap-1"
+                >
+                  <Plus size={13} />
+                  <span>Add</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 4: Privacy & History Controls */}
         <div className="glass-panel p-6 rounded-2xl border border-obsidian-border space-y-4">
           <div className="flex items-center gap-2 pb-2 border-b border-obsidian-border">
             <Sliders className="text-amber-400" size={18} />
             <h3 className="text-sm font-semibold text-white">Memory & Context Privacy</h3>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-obsidian-card border border-obsidian-border flex items-center justify-between">
-            <div>
-              <div className="text-xs font-semibold text-white">Personal AI Context Memory</div>
-              <div className="text-[10px] text-gray-400">
-                Retain creative context across conversation turns and studio transitions.
-              </div>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={memoryEnabled}
-                onChange={(e) => setMemoryEnabled(e.target.checked)}
-                className="sr-only peer"
-              />
-              <div className="w-9 h-5 bg-obsidian-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-gold"></div>
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               type="button"
               onClick={handleClearChatHistory}
