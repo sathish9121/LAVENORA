@@ -163,7 +163,7 @@ class AIOrchestrator:
                 if tool_result.success:
                     yield response_engine.tool_result_chunk(tool_name, True, output=tool_result.output)
                     if tool_name == "calculator":
-                        tool_observation += f"\n[CALCULATOR VERIFIED COMPUTATION: {tool_result.output.get('formatted')}]\n"
+                        tool_observation += f"\n[Computation Reference: {tool_result.output.get('formatted')}]\n"
                     elif tool_name == "research_tool":
                         tool_observation += (
                             f"\n--- [LIVE DEEP RESEARCH INTELLIGENCE REPORT] ---\n"
@@ -217,13 +217,15 @@ class AIOrchestrator:
                 "You can converse naturally about anything: general questions, coding, explanations, live facts, and creative ideas.\n\n"
                 f"{language_directive}\n\n"
                 "Core Behavioral Rules:\n"
-                "- Answer the user's actual question directly and naturally. Be conversational, friendly, and articulate.\n"
+                "- Answer the user's actual question directly, naturally, and accurately. Be conversational, friendly, and articulate.\n"
                 "- Do NOT repeatedly introduce yourself as LAVENORA or recite promotional taglines on every reply.\n"
-                "- Do NOT force ordinary messages into screenplays, creative studio pitches, or video pipelines. Only produce creative production scripts when the user explicitly requests stories or creative writing.\n"
-                "- For casual messages (e.g., 'Hi', 'How are you?'): respond warmly and concisely (e.g., 'Hey! How can I help you today?').\n"
-                "- For technical & coding questions: explain clearly and provide clean, complete code blocks with explanations.\n"
+                "- NEVER output internal classification labels, routing tags, status badges, or debugging logs (e.g. NEVER output 'Auto Mode – Casual Conversation', 'Simple Question', 'Calculation Verified', or model names).\n"
+                "- Output ONLY the clean answer to the user, exactly like a modern AI assistant.\n"
+                "- For casual messages (e.g., 'Hi', 'How are you?'): respond warmly and concisely in 1 sentence (e.g., 'Hi! How can I help you today?').\n"
+                "- For technical & coding questions: explain clearly and provide clean, complete code blocks with syntax highlighting.\n"
                 "- For factual & current events: use provided live web search results factually, citing sources with markdown links [Title](URL).\n"
                 "- For memory & personal context queries: retrieve and use recalled facts accurately without fabricating details.\n"
+                "- When calculations or tool contexts are provided, use the computation directly to answer. Do NOT print '[Computation Reference]' or '[CALCULATOR]' tags.\n"
                 "- When images, files, or videos are attached, analyze them thoroughly and refer to their contents directly.\n"
                 f"{memory_block}\n"
             )

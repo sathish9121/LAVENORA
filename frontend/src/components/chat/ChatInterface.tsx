@@ -22,7 +22,9 @@ import {
   Paperclip,
   Download,
   Trash2,
+  Mic,
 } from "lucide-react";
+import Link from "next/link";
 import { LavenoraLogo } from "@/components/brand/LavenoraLogo";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import {
@@ -77,6 +79,8 @@ export function ChatInterface() {
   const attachmentMenuRef = useRef<HTMLDivElement>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const isUserScrolledUpRef = useRef<boolean>(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const pendingConvIdRef = useRef<string | null>(null);
@@ -237,14 +241,30 @@ export function ChatInterface() {
     };
   }, [activeConversationId, loadConversationData]);
 
-  // Scroll to bottom
-  const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
-    messagesEndRef.current?.scrollIntoView({ behavior });
-  };
+  // Intelligent chat scrolling: detects user scroll position
+  const handleScroll = useCallback(() => {
+    if (!scrollContainerRef.current) return;
+    const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
+    // If distance from bottom is > 90px, user has manually scrolled up
+    const isAtBottom = scrollHeight - scrollTop - clientHeight < 90;
+    isUserScrolledUpRef.current = !isAtBottom;
+  }, []);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth", force = false) => {
+    if (!scrollContainerRef.current) return;
+    if (force || !isUserScrolledUpRef.current) {
+      scrollContainerRef.current.scrollTo({
+        top: scrollContainerRef.current.scrollHeight,
+        behavior,
+      });
+    }
+  }, []);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, isStreaming, activeToolStatus]);
+    if (!isUserScrolledUpRef.current) {
+      scrollToBottom("smooth");
+    }
+  }, [messages.length, scrollToBottom]);
 
   // Auto-resize textarea
   const adjustTextareaHeight = () => {
@@ -405,6 +425,12 @@ export function ChatInterface() {
     }
     setIsStreaming(true);
     setActiveToolStatus(null);
+    isUserScrolledUpRef.current = false;
+    setTimeout(() => {
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+      }
+    }, 40);
 
     // Optimistically update sidebar & in-memory cache
     if (!activeConversationId) {
@@ -598,6 +624,9 @@ export function ChatInterface() {
               // Token event
               if (data.token || data.type === "token") {
                 accumulated += data.token || "";
+                if (!isUserScrolledUpRef.current && scrollContainerRef.current) {
+                  scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+                }
               }
 
               // Update assistant message
@@ -652,6 +681,27 @@ export function ChatInterface() {
     }
   };
 
+  const regenerateMessage = (assistantMsgId: string) => {
+    if (isStreaming) return;
+    const msgIndex = messages.findIndex((m) => m.id === assistantMsgId);
+    if (msgIndex < 0) return;
+
+    let precedingUserPrompt = "";
+    for (let i = msgIndex - 1; i >= 0; i--) {
+      if (messages[i].role === "user") {
+        precedingUserPrompt = messages[i].content;
+        break;
+      }
+    }
+
+    if (!precedingUserPrompt) return;
+
+    // Prune messages back to before this assistant response
+    const prunedMessages = messages.slice(0, msgIndex);
+    setMessages(prunedMessages);
+    sendMessage(precedingUserPrompt);
+  };
+
   const suggestionChips = [
     { label: "Explain cybersecurity in simple terms", prompt: "Explain cybersecurity in simple terms." },
     { label: "Write a Python factorial program", prompt: "Write a clean Python program to calculate factorial with an explanation." },
@@ -685,6 +735,16 @@ export function ChatInterface() {
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Voice Interview Practice Link */}
+          <Link
+            href="/voice"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-gold/30 bg-gold/10 hover:bg-gold/20 text-gold text-xs font-mono transition-all"
+            title="LAVENORA VOICE – AI Interview Practice"
+          >
+            <Mic size={12} />
+            <span className="hidden sm:inline">Voice Interview</span>
+          </Link>
+
           {/* Model Selector */}
           <div className="flex items-center gap-1.5 bg-obsidian-card/90 px-2.5 py-1 rounded-lg border border-obsidian-border text-xs">
             <Cpu size={12} className="text-gold" />
@@ -734,8 +794,12 @@ export function ChatInterface() {
       </div>
 
       {/* Main Conversation Area */}
-      <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
-        <div className="max-w-3xl mx-auto flex flex-col justify-end min-h-full">
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleScroll}
+        className="flex-1 overflow-y-auto px-4 md:px-8 py-6 custom-scrollbar"
+      >
+        <div className={`max-w-3xl mx-auto flex flex-col min-h-full ${messages.length === 0 ? "justify-center" : "justify-start"}`}>
           {/* Loading Conversation Indicator */}
           {isLoadingConversation && (
             <div className="flex items-center justify-center py-20 text-xs text-gray-400 font-mono gap-2">
@@ -867,31 +931,12 @@ export function ChatInterface() {
                 return (
                   <div key={message.id} className="flex justify-start w-full group">
                     <div className="max-w-2xl text-left w-full">
-                      {/* Routing Transparency Indicator */}
-                      {message.routingInfo && (
-                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 mb-2 rounded text-[11px] font-mono bg-gold/10 text-gold/90 border border-gold/20 shadow-sm">
-                          <span className="font-semibold">{message.routingInfo.mode === "auto" ? "Auto Mode" : "Manual Mode"}</span>
-                          <span className="text-gray-500">•</span>
-                          <span className="capitalize">{message.routingInfo.category.replace(/_/g, " ")}</span>
-                          <span className="text-gray-500">•</span>
-                          <span className="text-gray-300 font-sans">{message.routingInfo.model}</span>
-                        </div>
-                      )}
-
-                      {/* Tool indicator if tool executed */}
-                      {message.toolStatus && (
-                        <div className="text-[11px] text-gold font-mono flex items-center gap-1.5 mb-2">
-                          <Sparkles size={11} className="text-gold" />
-                          <span>{message.toolStatus}</span>
-                        </div>
-                      )}
-
                       {/* Plain Text AI Content with Markdown formatting */}
                       <div className="text-[15px] text-gray-200 leading-relaxed select-text">
                         <MarkdownRenderer content={message.content} />
                       </div>
 
-                      {/* Discreet Action Row: Timestamp, Copy, Listen */}
+                      {/* Action Row: Timestamp, Copy, Regenerate, Listen */}
                       <div className="flex items-center gap-3 mt-2 text-[11px] text-gray-500">
                         <span>{message.timestamp}</span>
 
@@ -926,16 +971,14 @@ export function ChatInterface() {
                               )}
                             </button>
 
-                            {message.failed && (
-                              <button
-                                onClick={retryLastMessage}
-                                className="hover:text-gold flex items-center gap-1 text-gold transition-colors"
-                                title="Retry prompt"
-                              >
-                                <RotateCcw size={13} />
-                                <span>Retry</span>
-                              </button>
-                            )}
+                            <button
+                              onClick={() => regenerateMessage(message.id)}
+                              className="hover:text-gold flex items-center gap-1 transition-colors"
+                              title="Regenerate response"
+                            >
+                              <RotateCcw size={13} />
+                              <span>Regenerate</span>
+                            </button>
                           </div>
                         )}
                       </div>
@@ -946,13 +989,12 @@ export function ChatInterface() {
 
               {/* Streaming Indicator */}
               {isStreaming && (
-                <div className="flex items-center gap-2 text-xs text-gold font-mono animate-pulse">
-                  <Sparkles size={13} className="animate-spin" />
+                <div className="flex items-center gap-2 text-xs text-gold/80 font-mono">
+                  <Sparkles size={13} className="animate-spin text-gold" />
                   <span>
-                    {activeToolStatus ||
-                      (activeRoutingInfo
-                        ? `${activeRoutingInfo.mode === "auto" ? "Auto Mode" : "Manual Mode"} · ${activeRoutingInfo.category.replace(/_/g, " ")} · ${activeRoutingInfo.model}`
-                        : "Thinking...")}
+                    {activeToolStatus && activeToolStatus.includes("Searching")
+                      ? activeToolStatus
+                      : "Thinking..."}
                   </span>
                 </div>
               )}

@@ -6,10 +6,11 @@ logger = logging.getLogger(__name__)
 
 # Keywords that indicate user is looking for real-time, current, or factual information
 SEARCH_TRIGGERS = [
-    r"\b(latest|recent|news|today|yesterday|current|now|update|updates|live|score|scores)\b",
-    r"\b(who won|what happened|weather|stock|price|release date|released)\b",
-    r"\b(2025|2026|trending|election|match|tournament|schedule)\b",
-    r"\b(google|search|internet|browse|find online)\b",
+    r"\b(latest|recent|news|today|yesterday|current|update|updates|live score|live match)\b",
+    r"\b(right now|happening now)\b",
+    r"\b(who won|what happened|weather|stock price|crypto price|release date)\b",
+    r"\b(2025|2026|trending|election results|tournament schedule)\b",
+    r"\b(search the web|browse online|look up online|find on google)\b",
     r"(తాజా|వార్తలు|ఈరోజు|ప్రస్తుత|విజేత|స్కోరు|తాజా వార్తలు)"
 ]
 
@@ -17,12 +18,22 @@ def should_trigger_web_search(query: str) -> bool:
     """Detects whether the prompt needs live web search."""
     q = query.lower().strip()
     clean_q = re.sub(r"[^\w\s]", "", q).strip()
-    # Guard against casual conversational greetings and pleasantries
+
+    # 1. Guard against casual conversational greetings and pleasantries
     if clean_q in {
         "how are you today", "how are you doing today", "how is your day today",
         "how are you", "how are you doing", "what are you doing today",
-        "hi how are you doing today", "hello how are you doing today"
+        "hi how are you doing today", "hello how are you doing today",
+        "hi", "hello", "hey", "good morning", "good evening", "good afternoon"
     } or re.search(r"^(?:hi|hello|hey)?[,\s]*how\s+are\s+you(?:\s+doing)?(?:\s+today)?\??$", q):
+        return False
+
+    # 2. Guard against programming, math, basic definitions, and interview questions
+    if re.search(r"^(?:write|code|create|implement)\s+(?:a|an)?\s*(?:python|javascript|java|c\+\+|c#|sql|html|css|code|program|script|function|algorithm)", q):
+        return False
+    if re.search(r"^(?:calculate|compute|solve|math|evaluate|\d+\s*[\+\-\*\/]\s*\d+)", q):
+        return False
+    if re.search(r"^(?:what is|explain|define)\s+(?:binary search|recursion|oop|polymorphism|cybersecurity|photosynthesis|gravity|machine learning|bubble sort|quick sort|an api|a rest api)", q):
         return False
 
     for pattern in SEARCH_TRIGGERS:

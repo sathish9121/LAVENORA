@@ -20,6 +20,7 @@ import {
   Check,
   X,
   Loader2,
+  Mic,
 } from "lucide-react";
 import { LavenoraLogo } from "../brand/LavenoraLogo";
 import { useAuth } from "@/contexts/AuthContext";
@@ -43,6 +44,7 @@ const SidebarContent: React.FC = () => {
   // Navigation Items (Home is primary AI Chat; duplicate AI Chat link removed)
   const navItems = [
     { label: "Home", href: "/", icon: Home },
+    { label: "Voice Interview", href: "/voice", icon: Mic },
     { label: "Story Studio", href: "/studio/story", icon: Sparkles },
     { label: "Character Studio", href: "/studio/characters", icon: Users },
     { label: "Scene Director", href: "/studio/director", icon: Compass },
@@ -228,11 +230,10 @@ const SidebarContent: React.FC = () => {
                 key={item.href}
                 href={item.href}
                 prefetch={true}
-                className={`flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                  isActive
+                className={`flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${isActive
                     ? "bg-obsidian-hover text-gold border border-gold/30 shadow-sm"
                     : "text-gray-400 hover:text-white hover:bg-obsidian-hover/60"
-                }`}
+                  }`}
               >
                 <Icon
                   size={15}
@@ -357,11 +358,10 @@ const SidebarContent: React.FC = () => {
                 <div
                   key={conv.id}
                   onClick={() => handleSelectConversation(conv.id)}
-                  className={`group flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${
-                    isActive
+                  className={`group flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${isActive
                       ? "bg-obsidian-hover text-gold border border-gold/30 shadow-sm"
                       : "text-gray-300 hover:bg-obsidian-hover/60 hover:text-white"
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-2 overflow-hidden flex-1 mr-1">
                     <MessageSquare
