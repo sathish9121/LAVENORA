@@ -14,8 +14,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark">
-      <body className="bg-obsidian-void text-white min-h-screen antialiased">
+    <html lang="en" className="dark" suppressHydrationWarning>
+      <body className="bg-obsidian-void text-white min-h-screen antialiased" suppressHydrationWarning>
         <AuthProvider>
           <AppShell>{children}</AppShell>
         </AuthProvider>

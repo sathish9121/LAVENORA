@@ -53,8 +53,9 @@ const SidebarContent: React.FC = () => {
     { label: "Settings", href: "/settings", icon: Settings },
   ];
 
-  // Conversation history state - initialized with in-memory cache for 0ms render
-  const [conversations, setConversations] = useState<ConversationSummary[]>(() => getCachedSummaries() || []);
+  // Conversation history state - initialized identically on server and client to prevent hydration mismatch
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [isMounted, setIsMounted] = useState<boolean>(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -78,6 +79,12 @@ const SidebarContent: React.FC = () => {
   }, [conversations.length]);
 
   useEffect(() => {
+    setIsMounted(true);
+    // Populate cache on client mount
+    const cached = getCachedSummaries();
+    if (cached && cached.length > 0) {
+      setConversations(cached);
+    }
     loadConversations();
 
     const handleConversationsChanged = () => {
@@ -191,12 +198,13 @@ const SidebarContent: React.FC = () => {
     deleteConversation(id);
   };
 
-  const displayName =
-    user?.user_metadata?.full_name ||
-    user?.email?.split("@")[0] ||
-    "Creator";
+  const displayName = isMounted && user
+    ? (user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Creator")
+    : "Creator";
 
-  const displayEmail = user?.email || "Local Creator";
+  const displayEmail = isMounted && user
+    ? (user?.email || "Local Creator")
+    : "Local Creator";
 
   return (
     <aside className="w-64 h-screen max-h-screen bg-obsidian-card border-r border-obsidian-border flex flex-col min-h-0 overflow-hidden p-3 flex-shrink-0 z-30 select-none">

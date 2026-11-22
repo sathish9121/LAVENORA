@@ -7,15 +7,17 @@ import { useAuth } from "@/contexts/AuthContext";
 
 export const TopBar: React.FC = () => {
   const { user, signOut } = useAuth();
+  const [isMounted, setIsMounted] = useState(false);
   const [backendStatus, setBackendStatus] = useState<"checking" | "online" | "offline">("checking");
   const [providerInfo, setProviderInfo] = useState<string>("Simulation Engine");
 
   useEffect(() => {
-    let isMounted = true;
+    setIsMounted(true);
+    let isSubscribed = true;
     async function checkHealth() {
       try {
         const res = await fetch("/api/v1/health");
-        if (res.ok && isMounted) {
+        if (res.ok && isSubscribed) {
           const data = await res.json();
           setBackendStatus(data.status === "online" ? "online" : "offline");
           if (data.providers?.gemini) {
@@ -23,17 +25,17 @@ export const TopBar: React.FC = () => {
           } else {
             setProviderInfo("Local Simulation Mode");
           }
-        } else if (isMounted) {
+        } else if (isSubscribed) {
           setBackendStatus("offline");
         }
       } catch (e) {
-        if (isMounted) setBackendStatus("offline");
+        if (isSubscribed) setBackendStatus("offline");
       }
     }
     checkHealth();
     const interval = setInterval(checkHealth, 30000);
     return () => {
-      isMounted = false;
+      isSubscribed = false;
       clearInterval(interval);
     };
   }, []);
@@ -73,7 +75,7 @@ export const TopBar: React.FC = () => {
         </div>
 
         {/* User Status / Account Indicator */}
-        {user ? (
+        {isMounted && user ? (
           <div className="flex items-center gap-2 pl-3 border-l border-obsidian-border">
             <span className="text-[11px] text-gray-400 hidden md:inline">
               Signed in as <strong className="text-gold font-medium">{userEmail}</strong>
@@ -87,7 +89,7 @@ export const TopBar: React.FC = () => {
               <span>Sign Out</span>
             </button>
           </div>
-        ) : (
+        ) : isMounted ? (
           <div className="flex items-center gap-2 pl-3 border-l border-obsidian-border">
             <Link
               href="/login"
@@ -95,6 +97,10 @@ export const TopBar: React.FC = () => {
             >
               Sign In
             </Link>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 pl-3 border-l border-obsidian-border opacity-0 pointer-events-none">
+            <span className="text-xs px-2.5 py-1">Sign In</span>
           </div>
         )}
       </div>

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useId } from "react";
 
 interface LavenoraLogoProps {
   size?: number;
@@ -11,6 +11,11 @@ export const LavenoraLogo: React.FC<LavenoraLogoProps> = ({
   className = "",
   showText = false,
 }) => {
+  const rawId = useId();
+  const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const gradId = `lavenoraGoldGrad-${safeId}`;
+  const glowId = `coreGlow-${safeId}`;
+
   return (
     <div className={`inline-flex items-center gap-3 ${className}`}>
       <svg
@@ -20,10 +25,11 @@ export const LavenoraLogo: React.FC<LavenoraLogoProps> = ({
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         className="flex-shrink-0 transition-transform duration-300 hover:scale-105"
+        suppressHydrationWarning
       >
         <defs>
           <linearGradient
-            id="lavenoraGoldGrad"
+            id={gradId}
             x1="64"
             y1="64"
             x2="448"
@@ -36,14 +42,14 @@ export const LavenoraLogo: React.FC<LavenoraLogoProps> = ({
             <stop offset="100%" stopColor="#9E7B2B" />
           </linearGradient>
 
-          <filter id="coreGlow" x="-20%" y="-20%" width="140%" height="140%">
+          <filter id={glowId} x="-20%" y="-20%" width="140%" height="140%">
             <feGaussianBlur stdDeviation="8" result="blur" />
             <feComposite in="SourceGraphic" in2="blur" operator="over" />
           </filter>
         </defs>
 
         {/* Outer Rounded Container Base */}
-        <rect width="512" height="512" rx="120" fill="#0A0A0E" />
+        <rect width="512" height="512" rx="120" fill="#0A0A0E" suppressHydrationWarning />
         <rect
           width="510"
           height="510"
@@ -52,19 +58,22 @@ export const LavenoraLogo: React.FC<LavenoraLogoProps> = ({
           rx="119"
           stroke="#23232C"
           strokeWidth="2"
+          suppressHydrationWarning
         />
 
         {/* Foundational 'L' Anchor */}
         <path
           d="M148 112 H212 V320 L296 400 H196 L148 352 Z"
-          fill="url(#lavenoraGoldGrad)"
+          fill={`url(#${gradId})`}
+          suppressHydrationWarning
         />
 
         {/* Ascending Interlocking 'V' Apex */}
         <path
           d="M364 112 L256 372 L220 334 L292 164 H228 L256 112 H364 Z"
-          fill="url(#lavenoraGoldGrad)"
+          fill={`url(#${gradId})`}
           fillOpacity="0.95"
+          suppressHydrationWarning
         />
 
         {/* Central Creative Core (Focal Prism) */}
@@ -72,7 +81,8 @@ export const LavenoraLogo: React.FC<LavenoraLogoProps> = ({
           points="256,180 292,260 256,310 220,260"
           fill="#FFFFFF"
           opacity="0.95"
-          filter="url(#coreGlow)"
+          filter={`url(#${glowId})`}
+          suppressHydrationWarning
         />
       </svg>
 
