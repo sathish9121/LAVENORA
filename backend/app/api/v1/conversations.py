@@ -1,4 +1,5 @@
 import uuid
+import logging
 from pathlib import Path
 from datetime import datetime
 from typing import List, Optional
@@ -13,6 +14,8 @@ from app.schemas.chat import (
     ChatMessage,
     AttachmentMetadata
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/conversations", tags=["Conversations"])
 
@@ -47,6 +50,9 @@ async def list_conversations(req: Request, limit: int = Query(50, ge=1, le=100))
 
             summaries = []
             for c in conversations:
+                # Exclude temporary optimistic IDs
+                if c.id.startswith("pending-"):
+                    continue
                 summaries.append(
                     ConversationSummary(
                         id=c.id,
@@ -57,6 +63,7 @@ async def list_conversations(req: Request, limit: int = Query(50, ge=1, le=100))
                 )
             return summaries
     except Exception as e:
+        logger.error(f"[Conversations API] Failed to list conversations: {e}", exc_info=True)
         return []
 
 @router.post("", response_model=ConversationSummary)
@@ -134,6 +141,16 @@ async def get_conversation(conversation_id: str, req: Request):
     """
     Retrieves full conversation messages and attachments.
     """
+    # Gracefully handle transient optimistic IDs from the UI
+    if conversation_id.startswith("pending-"):
+        return ConversationDetail(
+            id=conversation_id,
+            title="New Chat",
+            created_at=datetime.utcnow().isoformat(),
+            updated_at=datetime.utcnow().isoformat(),
+            messages=[]
+        )
+
     user_id = extract_user_id(req)
     try:
         async with AsyncSessionLocal() as session:
@@ -199,6 +216,7 @@ async def get_conversation(conversation_id: str, req: Request):
     except HTTPException:
         raise
     except Exception as e:
+        logger.error(f"[Conversations API] Failed to fetch conversation {conversation_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Failed to fetch conversation: {str(e)}")
 
 @router.patch("/{conversation_id}", response_model=ConversationSummary)

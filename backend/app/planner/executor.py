@@ -270,7 +270,7 @@ class TaskExecutionEngine:
             "type": "plan_completed",
             "plan_id": plan.plan_id,
             "status": plan.status,
-            "steps": [s.model_dump() if hasattr(s, "model_dump") else s.dict() for s in plan.steps]
+            "steps": [s.dict() for s in plan.steps]
         }
 
 task_execution_engine = TaskExecutionEngine()

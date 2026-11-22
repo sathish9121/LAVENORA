@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const BACKEND_URL = "http://127.0.0.1:8000/api/v1/conversations/search";
+const BACKEND_URL = process.env.BACKEND_URL || "http://127.0.0.1:8000/api/v1/conversations/search";
 
 export async function GET(req: NextRequest) {
   try {
@@ -15,9 +15,15 @@ export async function GET(req: NextRequest) {
       cache: "no-store",
     });
 
+    if (!res.ok) {
+      console.warn(`[Conversations API] Search returned status ${res.status}`);
+      return NextResponse.json([], { status: 200 });
+    }
+
     const data = await res.json();
-    return NextResponse.json(data, { status: res.status });
+    return NextResponse.json(Array.isArray(data) ? data : [], { status: 200 });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("[Conversations API] Search failed:", error.message || error);
+    return NextResponse.json([], { status: 200 });
   }
 }

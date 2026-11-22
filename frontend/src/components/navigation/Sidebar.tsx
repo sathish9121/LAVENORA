@@ -90,9 +90,10 @@ const SidebarContent: React.FC = () => {
 
   // Instant local filtering + debounced remote search
   const filteredConversations = useMemo(() => {
+    const valid = conversations.filter((c) => c && c.id && !c.id.startsWith("pending-"));
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return conversations;
-    return conversations.filter((c) => c.title.toLowerCase().includes(q));
+    if (!q) return valid;
+    return valid.filter((c) => c.title.toLowerCase().includes(q));
   }, [conversations, searchQuery]);
 
   const handleSearchChange = (query: string) => {
@@ -112,9 +113,11 @@ const SidebarContent: React.FC = () => {
         if (results && results.length > 0) {
           setConversations((prev) => {
             const map = new Map<string, ConversationSummary>();
-            results.forEach((r) => map.set(r.id, r));
+            results
+              .filter((r) => r && r.id && !r.id.startsWith("pending-"))
+              .forEach((r) => map.set(r.id, r));
             prev.forEach((p) => {
-              if (!map.has(p.id)) map.set(p.id, p);
+              if (!map.has(p.id) && !p.id.startsWith("pending-")) map.set(p.id, p);
             });
             return Array.from(map.values());
           });
@@ -127,22 +130,15 @@ const SidebarContent: React.FC = () => {
 
   // Start a new chat - instant response
   const handleNewChat = () => {
-    if (pathname !== "/") {
-      router.push("/");
-    } else {
-      window.history.pushState(null, "", "/");
-    }
+    router.push("/");
     window.dispatchEvent(new CustomEvent("lavenora:new-chat"));
   };
 
-  // Load a conversation - instant transition
+  // Load a conversation - instant transition with router state sync
   const handleSelectConversation = (id: string) => {
-    if (pathname !== "/") {
-      router.push(`/?c=${id}`);
-    } else {
-      window.history.pushState(null, "", `/?c=${id}`);
-      window.dispatchEvent(new CustomEvent("lavenora:load-chat", { detail: { id } }));
-    }
+    if (!id || id.startsWith("pending-")) return;
+    router.push(`/?c=${encodeURIComponent(id)}`);
+    window.dispatchEvent(new CustomEvent("lavenora:load-chat", { detail: { id } }));
   };
 
   // Rename a conversation - instant optimistic update

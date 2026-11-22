@@ -66,9 +66,11 @@ export function getCachedConversation(id: string): ConversationDetail | null {
 }
 
 export function setCachedConversation(detail: ConversationDetail): void {
+  if (!detail.id || detail.id.startsWith("pending-")) return;
   conversationDetailsCache.set(detail.id, detail);
   // Also keep summaries title in sync
   if (conversationSummariesCache) {
+    conversationSummariesCache = conversationSummariesCache.filter((c) => !c.id.startsWith("pending-"));
     const existing = conversationSummariesCache.find((c) => c.id === detail.id);
     if (existing) {
       existing.title = detail.title;
@@ -90,7 +92,7 @@ export function addOptimisticConversation(summary: ConversationSummary): void {
   }
   conversationSummariesCache = [
     summary,
-    ...conversationSummariesCache.filter((c) => c.id !== summary.id),
+    ...conversationSummariesCache.filter((c) => c.id !== summary.id && !c.id.startsWith("pending-")),
   ];
   if (!conversationDetailsCache.has(summary.id)) {
     conversationDetailsCache.set(summary.id, {
@@ -101,6 +103,18 @@ export function addOptimisticConversation(summary: ConversationSummary): void {
       messages: [],
     });
   }
+}
+
+export function resolveOptimisticConversation(pendingId: string, realSummary: ConversationSummary): void {
+  if (conversationSummariesCache) {
+    conversationSummariesCache = conversationSummariesCache.filter(
+      (c) => c.id !== pendingId && !c.id.startsWith("pending-")
+    );
+    if (!conversationSummariesCache.some((c) => c.id === realSummary.id)) {
+      conversationSummariesCache.unshift(realSummary);
+    }
+  }
+  conversationDetailsCache.delete(pendingId);
 }
 
 export function removeOptimisticConversation(id: string): void {
@@ -130,7 +144,7 @@ export async function fetchConversations(forceRefresh = false): Promise<Conversa
     conversationSummariesCache &&
     now - lastSummariesFetchTime < SUMMARIES_CACHE_TTL
   ) {
-    return conversationSummariesCache;
+    return conversationSummariesCache.filter((c) => !c.id.startsWith("pending-"));
   }
 
   try {
@@ -140,20 +154,33 @@ export async function fetchConversations(forceRefresh = false): Promise<Conversa
     });
 
     if (!res.ok) {
-      return conversationSummariesCache || [];
+      return (conversationSummariesCache || []).filter((c) => !c.id.startsWith("pending-"));
     }
 
     const data: ConversationSummary[] = await res.json();
-    conversationSummariesCache = data;
+    const cleanList = Array.isArray(data) ? data.filter((c) => c && c.id && !c.id.startsWith("pending-")) : [];
+    conversationSummariesCache = cleanList;
     lastSummariesFetchTime = Date.now();
-    return data;
+    return cleanList;
   } catch (e) {
     console.error("Error fetching conversations:", e);
-    return conversationSummariesCache || [];
+    return (conversationSummariesCache || []).filter((c) => !c.id.startsWith("pending-"));
   }
 }
 
 export async function fetchConversation(id: string): Promise<ConversationDetail | null> {
+  if (!id) return null;
+  // If optimistic pending ID, return empty state immediately without backend network call
+  if (id.startsWith("pending-")) {
+    return {
+      id,
+      title: "New Chat",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      messages: [],
+    };
+  }
+
   // If present in cache, return immediately for instant responsiveness
   const cached = conversationDetailsCache.get(id);
 
@@ -168,11 +195,13 @@ export async function fetchConversation(id: string): Promise<ConversationDetail 
       if (!res.ok) return cached || null;
 
       const data = await res.json();
+      if (!data || !data.id) return cached || null;
+
       const detail: ConversationDetail = {
         id: data.id,
-        title: data.title,
-        created_at: data.created_at,
-        updated_at: data.updated_at,
+        title: data.title || "Untitled Conversation",
+        created_at: data.created_at || new Date().toISOString(),
+        updated_at: data.updated_at || new Date().toISOString(),
         messages: (data.messages || []).map((m: any) => ({
           id: m.id || "msg-" + Date.now(),
           role: m.role,
@@ -193,8 +222,8 @@ export async function fetchConversation(id: string): Promise<ConversationDetail 
     }
   })();
 
-  // If we had cached data, return it immediately; otherwise await network
-  if (cached) {
+  // If we had cached data with actual messages, return it immediately; otherwise await network
+  if (cached && cached.messages && cached.messages.length > 0) {
     // Kick off background revalidation silently
     fetchPromise.then((fresh) => {
       if (fresh) {

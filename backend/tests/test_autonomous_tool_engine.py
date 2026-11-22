@@ -73,7 +73,6 @@ async def run_all_tool_engine_tests():
         {"query": "cybersecurity news vulnerabilities", "max_results": 3}
     )
     if search_res.output.get("results_count", 0) == 0:
-        # Fallback query if DDGS temporarily rate-limited the primary phrase
         search_res = await tool_registry.execute_tool(
             "web_search",
             {"query": "python programming documentation", "max_results": 3}
@@ -364,3 +363,4 @@ async def run_all_tool_engine_tests():
 
 if __name__ == "__main__":
     asyncio.run(run_all_tool_engine_tests())
+

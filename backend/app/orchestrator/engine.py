@@ -328,7 +328,11 @@ class AIOrchestrator:
             full_assistant_reply = "".join(accumulated_tokens).strip()
 
             # 9. Persistent Conversation & Message Storage in Database
-            active_conv_id = conversation_id or str(uuid.uuid4())
+            active_conv_id = (
+                conversation_id
+                if (conversation_id and not conversation_id.startswith("pending-"))
+                else str(uuid.uuid4())
+            )
             conv_title = "New Chat"
 
             try:

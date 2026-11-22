@@ -31,6 +31,7 @@ import {
   getCachedConversation,
   setCachedConversation,
   addOptimisticConversation,
+  resolveOptimisticConversation,
   AttachmentItem,
   ChatMessageItem,
   RoutingMetadata,
@@ -78,6 +79,7 @@ export function ChatInterface() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const pendingConvIdRef = useRef<string | null>(null);
 
   // Load preferences from localStorage
   useEffect(() => {
@@ -141,11 +143,20 @@ export function ChatInterface() {
 
   // Load conversation by ID - instant from cache when available
   const loadConversationData = useCallback(async (id: string) => {
+    if (!id || id.startsWith("pending-")) return;
+
+    // Abort any ongoing stream from prior conversation
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    setIsStreaming(false);
+    setActiveToolStatus(null);
+
     // 1. Instant cache check (0ms)
     const cached = getCachedConversation(id);
-    if (cached) {
+    if (cached && cached.messages && cached.messages.length > 0) {
       setActiveConversationId(cached.id);
-      setMessages(cached.messages || []);
+      setMessages(cached.messages);
       setIsLoadingConversation(false);
       // Fetch fresh in background silently
       fetchConversation(id);
@@ -155,7 +166,7 @@ export function ChatInterface() {
     try {
       setIsLoadingConversation(true);
       const detail = await fetchConversation(id);
-      if (detail) {
+      if (detail && detail.id === id) {
         setActiveConversationId(detail.id);
         setMessages(detail.messages || []);
       }
@@ -168,16 +179,23 @@ export function ChatInterface() {
 
   // Sync with URL query parameter `?c=`
   useEffect(() => {
-    if (convIdFromUrl && convIdFromUrl !== activeConversationId) {
-      loadConversationData(convIdFromUrl);
-    } else if (!convIdFromUrl && activeConversationId) {
-      // Switched to new chat
-      setActiveConversationId(null);
-      setMessages([]);
-      setStagedAttachments([]);
-      setInput("");
+    if (convIdFromUrl) {
+      if (convIdFromUrl !== activeConversationId) {
+        loadConversationData(convIdFromUrl);
+      }
+    } else {
+      // Switched to new chat (URL has no ?c=)
+      if (activeConversationId) {
+        setActiveConversationId(null);
+        setMessages([]);
+        setStagedAttachments([]);
+        setInput("");
+        setIsStreaming(false);
+        setActiveToolStatus(null);
+        setActiveRoutingInfo(null);
+      }
     }
-  }, [convIdFromUrl, activeConversationId, loadConversationData]);
+  }, [convIdFromUrl]);
 
   // Listen to custom window events from Sidebar (+ New Chat, load chat, revalidate)
   useEffect(() => {
@@ -191,17 +209,20 @@ export function ChatInterface() {
       setInput("");
       setIsStreaming(false);
       setActiveToolStatus(null);
+      setActiveRoutingInfo(null);
     };
 
     const handleLoadChat = (e: CustomEvent<{ id: string }>) => {
-      if (e.detail?.id) {
+      if (e.detail?.id && !e.detail.id.startsWith("pending-")) {
         loadConversationData(e.detail.id);
       }
     };
 
     const handleRevalidated = (e: CustomEvent<any>) => {
       if (e.detail?.id && e.detail.id === activeConversationId) {
-        setMessages(e.detail.messages || []);
+        if (e.detail.messages && e.detail.messages.length > 0) {
+          setMessages(e.detail.messages);
+        }
       }
     };
 
@@ -388,8 +409,10 @@ export function ChatInterface() {
     // Optimistically update sidebar & in-memory cache
     if (!activeConversationId) {
       const previewTitle = text.slice(0, 28).trim() || "New Chat";
+      const pendingId = "pending-" + Date.now();
+      pendingConvIdRef.current = pendingId;
       addOptimisticConversation({
-        id: "pending-" + Date.now(),
+        id: pendingId,
         title: previewTitle,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -472,10 +495,20 @@ export function ChatInterface() {
                 if (data.metadata?.conversation_id) {
                   const newConvId = data.metadata.conversation_id;
                   const newTitle = data.metadata.title || "New Chat";
-                  if (!activeConversationId) {
-                    setActiveConversationId(newConvId);
-                    window.history.replaceState(null, "", `/?c=${newConvId}`);
+                  setActiveConversationId(newConvId);
+                  router.replace(`/?c=${encodeURIComponent(newConvId)}`, { scroll: false });
+
+                  // Resolve optimistic conversation entry in cache
+                  if (pendingConvIdRef.current) {
+                    resolveOptimisticConversation(pendingConvIdRef.current, {
+                      id: newConvId,
+                      title: newTitle,
+                      created_at: new Date().toISOString(),
+                      updated_at: new Date().toISOString(),
+                    });
+                    pendingConvIdRef.current = null;
                   }
+
                   // Cache full conversation immediately for instant future retrieval
                   setCachedConversation({
                     id: newConvId,

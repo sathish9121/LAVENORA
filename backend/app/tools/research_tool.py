@@ -154,3 +154,4 @@ class ResearchTool(BaseTool):
             "key_findings": key_findings,
             "formatted_report": formatted_report
         }
+
