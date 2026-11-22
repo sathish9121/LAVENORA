@@ -133,9 +133,17 @@ def classify_intent(prompt: str, history: Optional[List[ChatMessage]] = None) ->
                 clean_content = prompt[idx + len(prefix):].strip().strip(":.-")
                 break
 
-        if "my name is" in p_lower:
+        if "my name is" in p_lower or "my alias is" in p_lower:
             key = "creator_name"
-            clean_content = f"User's name is {p.split('my name is', 1)[1].strip().strip('.')}"
+            m = re.search(r"(?:my name is|my alias is)\s+([^\.\,\n]+)", prompt, re.IGNORECASE)
+            extracted_name = m.group(1).strip() if m else (prompt.split()[-1] if prompt.split() else "User")
+            clean_content = f"User's name is {extracted_name}"
+            category = "persona"
+        elif "నా పేరు" in prompt:
+            key = "creator_name"
+            m = re.search(r"నా పేరు\s+([^\.\,\n]+)", prompt)
+            extracted_name = m.group(1).strip() if m else prompt
+            clean_content = f"User's name is {extracted_name}"
             category = "persona"
         elif "project is" in p_lower or "building a" in p_lower or "developing" in p_lower:
             key = "ongoing_project"
