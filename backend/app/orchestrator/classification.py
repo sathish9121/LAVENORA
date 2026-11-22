@@ -18,8 +18,11 @@ class ClassificationResult(BaseModel):
 
 CASUAL_GREETINGS = {
     "hi", "hello", "hey", "hola", "greetings", "good morning", "good afternoon", "good evening",
-    "how are you", "how are you doing", "what's up", "who are you", "what can you do",
+    "how are you", "how are you doing", "what's up", "whats up", "who are you", "what can you do",
     "who made you", "what is your name", "tell me a joke", "thank you", "thanks", "bye", "goodbye",
+    "how are you today", "how are you doing today", "how is it going", "hows it going",
+    "hi how are you", "hello how are you", "hi how are you doing", "hello how are you doing",
+    "hi how are you doing today", "hello how are you doing today", "hey how are you doing today",
     "నమస్కారం", "నమస్తే", "హలో", "హాయ్", "ఎలా ఉన్నావు", "నువ్వు ఎవరు", "నీ పేరు ఏమిటి",
     "ధన్యవాదాలు", "థాంక్స్", "బాగున్నారా"
 }
@@ -160,7 +163,14 @@ class RequestClassifier:
         # ---------------------------------------------------------
         # 3. Fast Path: Casual Conversation (Greetings & Small Talk)
         # ---------------------------------------------------------
-        if clean_p in CASUAL_GREETINGS or (word_count <= 3 and any(clean_p.startswith(g) for g in ["hi ", "hello ", "hey ", "నమస్కారం ", "హలో "])):
+        is_casual = (
+            clean_p in CASUAL_GREETINGS
+            or (word_count <= 4 and any(clean_p.startswith(g) for g in ["hi ", "hello ", "hey ", "నమస్కారం ", "హలో ", "howdy ", "hola "]))
+            or bool(re.search(r"^(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening))[,\s\!]*(?:how\s+(?:are\s+you|are\s+you\s+doing|is\s+it\s+going)|whats\s+up|what's\s+up)?(?:\s+today)?\??$", p_lower))
+            or bool(re.search(r"^how\s+are\s+you(?:\s+doing)?(?:\s+today)?\??$", p_lower))
+            or bool(re.search(r"^how('?s|\s+is)\s+it\s+going(?:\s+today)?\??$", p_lower))
+        )
+        if is_casual:
             return ClassificationResult(
                 category="casual_conversation",
                 complexity="LOW",
@@ -171,7 +181,60 @@ class RequestClassifier:
             )
 
         # ---------------------------------------------------------
-        # 4. Debugging & Error Analysis
+        # 4. Mathematical Calculations, Percentages, and Conversions
+        # ---------------------------------------------------------
+        is_coding_request = any(re.search(pat, p, re.IGNORECASE) for pat in CODING_PATTERNS) or any(
+            k in p_lower for k in ["python program", "python code", "write a function", "write code", "fix python", "react hook", "sql query", "fastapi", "write a script", "write script"]
+        )
+
+        math_patterns = [
+            r"calculate\s+[\d\.\(\)]+",
+            r"calculate\s+(?:the\s+)?(?:sum|difference|product|percentage|quotient|total|math|expression)\b",
+            r"calculate\s+(?:[\d\.]+\s*%)",
+            r"\bcalculate\b.*?\b[\d\.]+",
+            r"percentage\s+(?:increase|decrease|growth|change)\s+from\s+[\d\.]+\s+to\s+[\d\.]+",
+            r"\b[\d\.]+\s*%\s+of\s+[\d\.]+",
+            r"convert\s+[\d\.]+\s+(?:celsius|fahrenheit|km|miles|kg|lbs|mb|gb|meters|feet)\s+to\s+[a-zA-Z]+",
+            r"what\s+is\s+[\d\.]+\s*[\+\-\*\/\^]\s*[\d\.]+",
+            r"sqrt\([\d\.]+\)",
+            r"\b[\d\.]+\s*(?:\+|\-|\*|\/|\^|\%)\s*[\d\.]+\b"
+        ]
+        if not is_coding_request and any(re.search(pat, p_lower) for pat in math_patterns):
+            return ClassificationResult(
+                category="simple_question" if word_count < 8 else "reasoning",
+                complexity="LOW",
+                required_capabilities=["fast", "tools"],
+                requires_tool=True,
+                recommended_tool="calculator",
+                tool_arguments={"expression": p},
+                confidence=0.98,
+                detected_language=lang,
+                reasoning="Exact mathematical calculation or percentage evaluation requested."
+            )
+
+        # ---------------------------------------------------------
+        # 5. Explicit Personal Memory Operations (Remember, Forget, Recall)
+        # ---------------------------------------------------------
+        memory_triggers = [
+            "remember that", "remember this", "save to memory", "forget that", "delete memory",
+            "what is my name", "what do you remember about me", "do you remember my"
+        ]
+        if any(mt in p_lower for mt in memory_triggers):
+            mem_action = "forget" if any(ft in p_lower for ft in ["forget", "delete"]) else ("recall" if any(rt in p_lower for rt in ["what is my", "what do you remember", "do you remember"]) else "remember")
+            return ClassificationResult(
+                category="casual_conversation",
+                complexity="LOW",
+                required_capabilities=["chat", "tools"],
+                requires_tool=True,
+                recommended_tool="memory_manager",
+                tool_arguments={"action": mem_action, "content": p},
+                confidence=0.98,
+                detected_language=lang,
+                reasoning=f"Explicit long-term personal memory directive ({mem_action})."
+            )
+
+        # ---------------------------------------------------------
+        # 6. Debugging & Error Analysis
         # ---------------------------------------------------------
         if any(dk in p_lower for dk in DEBUG_KEYWORDS) or "```" in p and any(e in p for e in ["Error", "Exception", "failed"]):
             return ClassificationResult(
@@ -187,7 +250,7 @@ class RequestClassifier:
         # 5. Live Web Search & Current Information
         # ---------------------------------------------------------
         if should_trigger_web_search(p) or any(k in p_lower for k in [
-            "latest", "today", "current", "recent", "who won", "stock price of",
+            "latest news", "today's news", "breaking news", "who won", "stock price of",
             "weather in", "vulnerabilities today", "news today"
         ]):
             return ClassificationResult(
@@ -234,16 +297,22 @@ class RequestClassifier:
             )
 
         # ---------------------------------------------------------
-        # 8. In-Depth Research
+        # 8. In-Depth Research & Comparative Investigations
         # ---------------------------------------------------------
-        if any(re.search(pat, p, re.IGNORECASE) for pat in RESEARCH_PATTERNS):
+        if any(re.search(pat, p, re.IGNORECASE) for pat in RESEARCH_PATTERNS) or (
+            any(w in p_lower for w in ["compare", "comparison"]) and any(w in p_lower for w in ["model", "models", "table", "framework", "specifications", "tools", "features"])
+        ):
             return ClassificationResult(
                 category="research",
                 complexity="HIGH",
                 required_capabilities=["research", "reasoning"],
-                confidence=0.94,
+                requires_tool=True,
+                recommended_tool="research_tool",
+                tool_arguments={"topic": p, "depth": "deep"},
+                is_complex_plan=True,
+                confidence=0.96,
                 detected_language=lang,
-                reasoning="Comprehensive research or multi-domain literature inquiry."
+                reasoning="Comprehensive multi-angle research and comparative analysis requested."
             )
 
         # ---------------------------------------------------------

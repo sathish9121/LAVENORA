@@ -119,17 +119,19 @@ class AIOrchestrator:
                         [m.get("key") or m.get("memory_category") or "preference" for m in recalled_memories]
                     )
 
-            # 6. Tool Decision & Execution System
+            # 6. Tool Decision & Autonomous Execution System
             tool_observation = ""
 
-            # Check if web search should be triggered by classification or intent
-            if classification.category == "web_search" and not intent.requires_tool:
+            # Synchronize tool requirement from classification if intent didn't flag it
+            if classification.requires_tool and not intent.requires_tool:
                 intent.requires_tool = True
-                intent.recommended_tool = "web_search"
-                intent.tool_arguments = {"query": prompt, "max_results": 4}
+                intent.recommended_tool = classification.recommended_tool
+                intent.tool_arguments = classification.tool_arguments
+                if classification.is_complex_plan:
+                    intent.is_complex_plan = True
 
-            # Case A: Complex Multi-Step Task Planning
-            if intent.is_complex_plan:
+            # Case A: Complex Multi-Step Task Planning & Autonomous Multi-Tool Execution
+            if intent.is_complex_plan or classification.is_complex_plan:
                 plan = task_execution_engine.decompose_objective(prompt)
                 yield response_engine.plan_chunk(
                     plan.plan_id,
@@ -139,20 +141,35 @@ class AIOrchestrator:
 
                 async for plan_event in task_execution_engine.execute_plan(plan, {"user_id": user_id}):
                     yield f"data: {json.dumps(plan_event)}\n\n"
+                    if plan_event.get("type") == "step_completed" and plan_event.get("output"):
+                        out = plan_event.get("output")
+                        if isinstance(out, dict) and "formatted_report" in out:
+                            tool_observation += f"\n{out['formatted_report']}\n"
+                        elif isinstance(out, dict) and "formatted" in out:
+                            tool_observation += f"\n[Task Step {plan_event.get('step_id')}: {out['formatted']}]\n"
+                        elif isinstance(out, str) and out != "Synthesized context":
+                            tool_observation += f"\n[Task Step {plan_event.get('step_id')}: {out}]\n"
 
-                tool_observation += f"\n--- [TASK PLAN EXECUTION SUMMARY] ---\nObjective: {plan.objective}\nStatus: Completed 4 stages.\n"
+                tool_observation += f"\n--- [TASK PLAN SUMMARY] ---\nObjective: {plan.objective}\nPlan Status: {plan.status}\n"
 
-            # Case B: Single Tool Execution (Web Search, Memory, Code Assistant, File Analyzer)
+            # Case B: Single Tool Execution (Web Search, Calculator, Research, Memory, Code Assistant, File Analyzer)
             elif intent.requires_tool and intent.recommended_tool:
                 tool_name = intent.recommended_tool
-                tool_args = intent.tool_arguments
+                tool_args = intent.tool_arguments or {}
 
                 yield response_engine.tool_start_chunk(tool_name, tool_args)
                 tool_result = await tool_registry.execute_tool(tool_name, tool_args, {"user_id": user_id})
 
                 if tool_result.success:
                     yield response_engine.tool_result_chunk(tool_name, True, output=tool_result.output)
-                    if tool_name == "web_search":
+                    if tool_name == "calculator":
+                        tool_observation += f"\n[CALCULATOR VERIFIED COMPUTATION: {tool_result.output.get('formatted')}]\n"
+                    elif tool_name == "research_tool":
+                        tool_observation += (
+                            f"\n--- [LIVE DEEP RESEARCH INTELLIGENCE REPORT] ---\n"
+                            f"{tool_result.output.get('formatted_report')}\n--- [END RESEARCH REPORT] ---\n"
+                        )
+                    elif tool_name == "web_search":
                         tool_observation += tool_result.output.get("formatted_context", "")
                     elif tool_name == "web_reader":
                         tool_observation += (

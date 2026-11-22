@@ -34,7 +34,17 @@ class WebSearchTool(BaseTool):
             return {"error": "Search query cannot be empty."}
 
         max_results = min(int(arguments.get("max_results", 4)), 8)
-        results = perform_live_web_search(query, max_results=max_results)
+        raw_results = perform_live_web_search(query, max_results=max_results)
+        results = []
+        for r in raw_results:
+            link = r.get("href") or r.get("url") or r.get("link") or ""
+            results.append({
+                "title": r.get("title", ""),
+                "href": link,
+                "url": link,
+                "link": link,
+                "body": r.get("body", "") or r.get("snippet", "")
+            })
         formatted = format_search_context(results)
 
         return {

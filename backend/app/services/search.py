@@ -15,7 +15,16 @@ SEARCH_TRIGGERS = [
 
 def should_trigger_web_search(query: str) -> bool:
     """Detects whether the prompt needs live web search."""
-    q = query.lower()
+    q = query.lower().strip()
+    clean_q = re.sub(r"[^\w\s]", "", q).strip()
+    # Guard against casual conversational greetings and pleasantries
+    if clean_q in {
+        "how are you today", "how are you doing today", "how is your day today",
+        "how are you", "how are you doing", "what are you doing today",
+        "hi how are you doing today", "hello how are you doing today"
+    } or re.search(r"^(?:hi|hello|hey)?[,\s]*how\s+are\s+you(?:\s+doing)?(?:\s+today)?\??$", q):
+        return False
+
     for pattern in SEARCH_TRIGGERS:
         if re.search(pattern, q, re.IGNORECASE):
             return True
@@ -23,7 +32,7 @@ def should_trigger_web_search(query: str) -> bool:
 
 def perform_live_web_search(query: str, max_results: int = 4) -> List[Dict[str, str]]:
     """
-    Performs real-time internet search using DuckDuckGo.
+    Performs real-time internet search using DuckDuckGo/Bing multi-backend engine.
     Returns list of dicts with title, href, and body snippets.
     """
     results = []
@@ -34,13 +43,39 @@ def perform_live_web_search(query: str, max_results: int = 4) -> List[Dict[str, 
             from ddgs import DDGS
 
         ddgs = DDGS()
-        raw = list(ddgs.text(query, max_results=max_results))
-        for item in raw:
-            results.append({
-                "title": item.get("title", ""),
-                "href": item.get("href", ""),
-                "body": item.get("body", "")
-            })
+        raw = None
+
+        # 1. Try available backends ('bing', 'auto', 'lite')
+        for b_name in ["bing", "auto", "lite"]:
+            try:
+                candidate = list(ddgs.text(query, backend=b_name, max_results=max_results))
+                if candidate:
+                    raw = candidate
+                    break
+            except Exception:
+                continue
+
+        # 2. Resilient fallback: simplify search phrase if multi-word query was throttled
+        if not raw and len(query.split()) > 2:
+            stopwords = {"the", "a", "an", "news", "latest", "in", "for", "to", "of", "and", "today", "recent"}
+            simplified = " ".join([w for w in query.split() if w.lower() not in stopwords][:3])
+            if simplified and simplified != query:
+                for b_name in ["bing", "auto"]:
+                    try:
+                        candidate = list(ddgs.text(simplified, backend=b_name, max_results=max_results))
+                        if candidate:
+                            raw = candidate
+                            break
+                    except Exception:
+                        continue
+
+        if raw:
+            for item in raw:
+                results.append({
+                    "title": item.get("title", ""),
+                    "href": item.get("href", ""),
+                    "body": item.get("body", "")
+                })
     except Exception as e:
         logger.warning(f"Live web search encountered an issue: {e}")
     return results

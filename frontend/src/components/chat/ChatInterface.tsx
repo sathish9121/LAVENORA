@@ -511,18 +511,28 @@ export function ChatInterface() {
                 setActiveToolStatus(currentTool);
               }
 
+              // Step Start event (Task Planner)
+              if (data.type === "step_start") {
+                currentTool = `Processing task: ${data.title || "Next step"}...`;
+                setActiveToolStatus(currentTool);
+              }
+
               // Tool Start event
               if (data.type === "tool_start") {
-                if (data.tool === "web_search") {
-                  currentTool = `Searching live web for "${data.args?.query || ""}"...`;
-                } else if (data.tool === "web_reader") {
-                  currentTool = `Reading webpage...`;
-                } else if (data.tool === "code_assistant") {
-                  currentTool = `Inspecting code syntax...`;
+                if (data.tool === "calculator") {
+                  currentTool = "Calculating...";
+                } else if (data.tool === "research_tool") {
+                  currentTool = "Reviewing sources & conducting research...";
+                } else if (data.tool === "web_search") {
+                  currentTool = `Searching the web for "${data.args?.query || ""}"...`;
                 } else if (data.tool === "file_analyzer") {
-                  currentTool = `Analyzing data...`;
+                  currentTool = "Analyzing files...";
+                } else if (data.tool === "code_assistant") {
+                  currentTool = "Inspecting code syntax...";
                 } else if (data.tool === "memory_manager") {
-                  currentTool = `Updating personal memory...`;
+                  currentTool = "Updating personal memory...";
+                } else if (data.tool === "web_reader") {
+                  currentTool = "Reading webpage...";
                 } else {
                   currentTool = `Executing ${data.tool}...`;
                 }
@@ -531,8 +541,16 @@ export function ChatInterface() {
 
               // Tool Result event
               if (data.type === "tool_result") {
-                if (data.tool === "web_search" && data.success) {
-                  currentTool = `Retrieved live web sources`;
+                if (data.tool === "calculator" && data.success) {
+                  currentTool = "Calculation verified";
+                } else if (data.tool === "research_tool" && data.success) {
+                  currentTool = "Research report synthesized";
+                } else if (data.tool === "web_search" && data.success) {
+                  currentTool = "Retrieved live web sources";
+                } else if (data.tool === "file_analyzer" && data.success) {
+                  currentTool = "File analysis completed";
+                } else if (data.tool === "code_assistant" && data.success) {
+                  currentTool = "Code diagnostics verified";
                 } else {
                   currentTool = "";
                 }
